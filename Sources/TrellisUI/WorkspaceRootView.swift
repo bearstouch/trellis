@@ -17,15 +17,15 @@ public struct WorkspaceRootView: View {
     @State private var draggedSpaceID: UUID?
     @State private var spaceDropTargetID: UUID?
     @State private var spaceDragStarts = 0
+    /// The tab strip's visible width, so its empty end can be a window drag area (MAC-16).
+    @State private var tabStripWidth: CGFloat = 0
     public init(model: AppWorkspaceModel) { self.model = model }
     public var body: some View {
         VStack(spacing: 0) {
-            // Translucent, the window draws no title bar; its edge is a border like the others (FR-TH10).
-            if model.panesTranslucent { Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground) }
             HStack(spacing: 0) {
                 sidebar.frame(width: model.sidebarCollapsed ? 52 : 205).animation(.easeInOut(duration: 0.15), value: model.sidebarCollapsed)
                     .disabled(model.isRestoring || model.recoveryMessage != nil)
-                Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground)
+                sidebarDivider
                 mainArea
             }
             Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground)
@@ -71,9 +71,9 @@ public struct WorkspaceRootView: View {
             .font(.system(size: 11)).foregroundStyle(model.themeColor(.mutedForeground)).padding(.horizontal, 12).frame(height: 28)
             .background(model.chromeFill(.surface))
         }
+        // MAC-16: no title bar of its own; the tab row is the window's top edge, under the system's window buttons.
+        .ignoresSafeArea(.container, edges: .top)
         .foregroundStyle(model.themeColor(.foreground))
-        // A zero-height strip on the top edge grows into the title bar's safe area: the title bar's chrome fill.
-        .background(alignment: .top) { if model.panesTranslucent { model.chromeFill(.surface).frame(height: 0).ignoresSafeArea(edges: .top) } }
         .background { windowBackground.ignoresSafeArea() }
         .tint(model.chromeTint)
         .preferredColorScheme(model.effectiveChromeMode.colorScheme)
@@ -157,12 +157,51 @@ public struct WorkspaceRootView: View {
         return model.themeColor(terminal.sessionState == .running ? .success : .mutedForeground)
     }
 
+    /// MAC-16: the height of the tab row, which is also the window's title bar (the system centers its buttons in it).
+    static let titleBarHeight: CGFloat = 40
+
     private var sidebar: some View {
-        Group {
-            if model.sidebarCollapsed { collapsedSidebar } else { expandedSidebar }
+        VStack(spacing: 0) {
+            sidebarTitleStrip
+            Group {
+                if model.sidebarCollapsed { collapsedSidebar } else { expandedSidebar }
+            }
+            .padding(.top, 8).padding(.bottom, 14)
         }
-        .font(.system(size: 12)).padding(.top, 20).padding(.bottom, 14)
+        .font(.system(size: 12))
         .background(model.chromeFill(.sidebarBackground))
+    }
+
+    /// MAC-16: the sidebar's share of the title bar row, where the window buttons sit. The collapsed rail hides the zoom
+    /// button so close and minimize fit inside it. Should the buttons still overhang the rail, the strip joins the tab row
+    /// instead (its fill and bottom line, no divider), so the buttons sit on one surface.
+    private var sidebarTitleStrip: some View {
+        VStack(spacing: 0) {
+            WindowDragArea().frame(height: Self.titleBarHeight)
+                .background(titleBarOverhang > 0 ? model.chromeFill(.surface) : .clear)
+            if titleBarOverhang > 0 { Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground) }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// The line between the sidebar and the tabs. When the window buttons overhang the rail it starts below the title bar
+    /// row, which then runs unbroken under them (MAC-16).
+    private var sidebarDivider: some View {
+        VStack(spacing: 0) {
+            if titleBarOverhang > 0 {
+                model.chromeFill(.surface).frame(width: 1, height: Self.titleBarHeight)
+                Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground).frame(width: 1)
+            }
+            HStack(spacing: 0) { Divider().overlay(model.separatorOverlay).background(model.translucentChromeBackground) }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// How far the tab row must start in to clear window buttons that overhang the collapsed rail (MAC-16). Normally 0:
+    /// with zoom hidden, close and minimize end inside the 52-point rail and its divider.
+    private var titleBarOverhang: CGFloat {
+        guard model.sidebarCollapsed, model.windowControlsInset > 0 else { return 0 }
+        return max(0, model.windowControlsInset + 2 - 53)
     }
 
     private var sidebarToggle: some View {
@@ -434,6 +473,7 @@ public struct WorkspaceRootView: View {
         // Built once per render: the descriptors cover the whole workspace, so one per tab label made the bar quadratic.
         let descriptors = model.accessibility.tabs
         return HStack(spacing: 0) {
+            if titleBarOverhang > 0 { WindowDragArea().frame(width: titleBarOverhang).accessibilityHidden(true) }
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(model.presentation.visibleTabs) { tab in
@@ -449,7 +489,11 @@ public struct WorkspaceRootView: View {
                         Divider().overlay(model.separatorOverlay).frame(height: 20)
                     }
                 }.accessibilityElement(children: .contain).accessibilityLabel(L("Tabs"))
+                    // The strip's empty end stands in for the title bar (MAC-16); the tabs above it keep their clicks.
+                    .frame(minWidth: tabStripWidth, alignment: .leading)
+                    .background { WindowDragArea().accessibilityHidden(true) }
             }.scrollIndicators(.hidden)
+                .background { GeometryReader { proxy in Color.clear.onAppear { tabStripWidth = proxy.size.width }.onChange(of: proxy.size.width) { _, width in tabStripWidth = width } } }
             Button {
                 Task { await model.createTab() }
             } label: {

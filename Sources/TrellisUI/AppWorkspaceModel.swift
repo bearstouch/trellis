@@ -82,6 +82,9 @@ public final class AppWorkspaceModel: ObservableObject {
     }
     /// Narrow initials rail instead of the full space list; a per-user UI preference, not workspace data.
     @Published public private(set) var sidebarCollapsed = false
+    /// MAC-16: how far the window's close/minimize/zoom buttons reach from its left edge (0 in full screen), so the
+    /// tab row can start after them when the collapsed rail is too narrow to hold them. Set by the app's window.
+    @Published public var windowControlsInset: CGFloat = 0
     /// Advances once per committed settings change; API `expectedRevision` uses it.
     public private(set) var appearanceRevision: UInt64 = 0
     /// Called once per committed change of settings or effective theme, after reconciliation; previews are not commits.
