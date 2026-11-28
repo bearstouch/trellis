@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-28
+
+A slimmer window.
+
 ### Changed
 
 - **Slimmer window:** the separate title bar is gone. The close, minimize and zoom buttons now sit in the tab row, over the left sidebar, which saves about 30 points of height. With the sidebar collapsed, the rail shows close and minimize only, so the tabs still start at the sidebar's edge; zoom stays in the **Window** menu and on a double-click of the tab row. Drag the empty part of the tab row to move the window, and double-click it to zoom (or whatever System Settings says a title bar double-click does). See [macOS support](docs/platform/macos.md) (MAC-16).
@@ -524,7 +528,8 @@ Measured on the release build on an Apple M1 Pro running macOS 26.6. Reproduce w
 - The bundle identifier `dev.trellis` is provisional.
 - MVP limits: one native application window and manual upgrades.
 
-[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/bearstouch/trellis/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/bearstouch/trellis/compare/v1.4.0-beta.1...v1.4.0
 [1.4.0-beta.1]: https://github.com/bearstouch/trellis/compare/v1.3.0...v1.4.0-beta.1
 [1.3.0]: https://github.com/bearstouch/trellis/compare/v1.3.0-beta.3...v1.3.0
