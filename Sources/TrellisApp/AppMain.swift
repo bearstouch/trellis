@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 import SwiftUI
 import TrellisControl
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var closingWindow = false
     private var startupTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
+    private var sidebarObserver: AnyCancellable?
     private var appearanceObserver: NSKeyValueObservation?
     private var settingsCloseObserver: NSObjectProtocol?
     private var accessibilityObserver: NSObjectProtocol?
@@ -194,8 +196,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1040, height: 660),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Trellis"
+        // MAC-16: no title bar of its own. The content runs to the top edge and the tab row stands in for the title bar;
+        // an empty compact toolbar makes the title bar as tall as that row, so the system centers its buttons in it.
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        let toolbar = NSToolbar(identifier: "trellis.titlebar")
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unifiedCompact
         window.minSize = NSSize(width: 400, height: 260)
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -209,6 +220,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             MainActor.assumeIsolated { self?.constrainWindow() }
         }
         window.makeKeyAndOrderFront(nil)
+        updateWindowControlsInset()
+        // @Published sends before it stores, so the new value is passed along rather than read back.
+        sidebarObserver = model.$sidebarCollapsed.dropFirst().removeDuplicates().sink { [weak self] in self?.updateWindowControlsInset(collapsed: $0) }
         model.onRestoreWindowFrame = { [weak self] frame in
             guard let self else { return }
             window.setFrame(NSRectFromString(frame), display: true)
@@ -573,15 +587,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func setWindowTranslucent(_ translucent: Bool) {
+        // The title bar is always transparent over full-size content (MAC-16), so only the window's own fill changes.
         window.isOpaque = !translucent
         window.backgroundColor = translucent ? .clear : .windowBackgroundColor
-        // A clear window draws the title bar's separator as a solid black seam, even with the style set to none, so
-        // the title bar is drawn by the root view instead, as chrome with the same border as the rest (FR-TH10).
-        window.titlebarSeparatorStyle = translucent ? .none : .automatic
-        window.titlebarAppearsTransparent = translucent
-        if translucent { window.styleMask.insert(.fullSizeContentView) } else { window.styleMask.remove(.fullSizeContentView) }
         window.invalidateShadow()
     }
+
+    /// MAC-16: the collapsed rail is too narrow for three window buttons, so it shows close and minimize only (zoom stays
+    /// in the Window menu and on a double-click of the tab row). Then tells the root view where the visible buttons end, so
+    /// the tab row clears any that still overhang the rail. `collapsed` is the value about to be published, when known.
+    private func updateWindowControlsInset(collapsed: Bool? = nil) {
+        guard let window else { return }
+        let fullScreen = window.styleMask.contains(.fullScreen)
+        window.standardWindowButton(.zoomButton)?.isHidden = (collapsed ?? model.sidebarCollapsed) && !fullScreen
+        let visible = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }.filter { !$0.isHidden }
+        let inset = fullScreen ? 0 : visible.map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
+        if model.windowControlsInset != inset { model.windowControlsInset = inset }
+    }
+    func windowDidEnterFullScreen(_ notification: Notification) { if notification.object as? NSWindow === window { updateWindowControlsInset() } }
+    func windowDidExitFullScreen(_ notification: Notification) { if notification.object as? NSWindow === window { updateWindowControlsInset() } }
     private func syncAccessibilityDisplayOptions() {
         let workspace = NSWorkspace.shared
         model.accessibilityDisplayOptionsDidChange(
