@@ -6,6 +6,15 @@
     <description>Trellis updates</description>
     <language>en</language>
     <item>
+      <title>Trellis 1.4.1</title>
+      <pubDate>Sat, 28 Nov 2026 22:55:53 GMT</pubDate>
+      <sparkle:version>1.4.1.100</sparkle:version>
+      <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/bearstouch/trellis/releases/tag/v1.4.1</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/bearstouch/trellis/releases/download/v1.4.1/Trellis-1.4.1.dmg" length="44643087" type="application/octet-stream" sparkle:edSignature="Z9e2r0LcJY93LBw4Ow42EMjuzzAd7vagURhkuPRgLs+xDHOZkr+iCQT5c5Ue2eTMAmaajUPBPfzXiZBlVqwRBQ==" />
+    </item>
+    <item>
       <title>Trellis 1.4.0</title>
       <pubDate>Mon, 23 Nov 2026 21:19:15 GMT</pubDate>
       <sparkle:version>1.4.0.100</sparkle:version>
