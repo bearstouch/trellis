@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-11-29
+
+Fixes the tab row missing in 1.4.1.
+
 ### Fixed
 
 - **Tabs missing in 1.4.1:** the release build hid the whole tab row, leaving an empty strip above the panes. It used an empty toolbar to make room for the window buttons, and on macOS 26 a toolbar draws over what is under it. The toolbar is gone; the buttons are placed in the tab row directly.
@@ -532,7 +536,8 @@ Measured on the release build on an Apple M1 Pro running macOS 26.6. Reproduce w
 - The bundle identifier `dev.trellis` is provisional.
 - MVP limits: one native application window and manual upgrades.
 
-[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/bearstouch/trellis/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/bearstouch/trellis/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/bearstouch/trellis/compare/v1.4.0-beta.1...v1.4.0
 [1.4.0-beta.1]: https://github.com/bearstouch/trellis/compare/v1.3.0...v1.4.0-beta.1
