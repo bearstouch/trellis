@@ -158,7 +158,7 @@ public struct WorkspaceRootView: View {
     }
 
     /// MAC-16: the height of the tab row, which is also the window's title bar (the system centers its buttons in it).
-    static let titleBarHeight: CGFloat = 40
+    public static let titleBarHeight: CGFloat = 40
 
     private var sidebar: some View {
         VStack(spacing: 0) {

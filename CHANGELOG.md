@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tabs missing in 1.4.1:** the release build hid the whole tab row, leaving an empty strip above the panes. It used an empty toolbar to make room for the window buttons, and on macOS 26 a toolbar draws over what is under it. The toolbar is gone; the buttons are placed in the tab row directly.
+
 ## [1.4.1] - 2026-11-28
 
 A slimmer window.

@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var startupTask: Task<Void, Never>?
     private var screenObserver: NSObjectProtocol?
     private var sidebarObserver: AnyCancellable?
+    private var windowButtonCentering: WindowButtonCentering?
     private var appearanceObserver: NSKeyValueObservation?
     private var settingsCloseObserver: NSObjectProtocol?
     private var accessibilityObserver: NSObjectProtocol?
@@ -198,15 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             contentRect: NSRect(x: 0, y: 0, width: 1040, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Trellis"
-        // MAC-16: no title bar of its own. The content runs to the top edge and the tab row stands in for the title bar;
-        // an empty compact toolbar makes the title bar as tall as that row, so the system centers its buttons in it.
+        // MAC-16: no title bar of its own. The content runs to the top edge and the tab row stands in for the title bar,
+        // with the window buttons centered in it. No toolbar: built with the macOS 26 SDK, one draws over the tab row.
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        let toolbar = NSToolbar(identifier: "trellis.titlebar")
-        toolbar.allowsUserCustomization = false
-        window.toolbar = toolbar
-        window.toolbarStyle = .unifiedCompact
         window.minSize = NSSize(width: 400, height: 260)
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -220,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             MainActor.assumeIsolated { self?.constrainWindow() }
         }
         window.makeKeyAndOrderFront(nil)
+        windowButtonCentering = WindowButtonCentering(window: window, rowHeight: WorkspaceRootView.titleBarHeight)
         updateWindowControlsInset()
         // @Published sends before it stores, so the new value is passed along rather than read back.
         sidebarObserver = model.$sidebarCollapsed.dropFirst().removeDuplicates().sink { [weak self] in self?.updateWindowControlsInset(collapsed: $0) }
@@ -600,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window else { return }
         let fullScreen = window.styleMask.contains(.fullScreen)
         window.standardWindowButton(.zoomButton)?.isHidden = (collapsed ?? model.sidebarCollapsed) && !fullScreen
+        windowButtonCentering?.apply()
         let visible = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }.filter { !$0.isHidden }
         let inset = fullScreen ? 0 : visible.map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
         if model.windowControlsInset != inset { model.windowControlsInset = inset }
