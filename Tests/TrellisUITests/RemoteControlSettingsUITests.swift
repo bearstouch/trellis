@@ -89,8 +89,8 @@ final class RemoteControlSettingsUITests: XCTestCase {
             .notConnected(.notInstalled), .notConnected(.stopped), .notConnected(.needsLogin), .notConnected(.connected), .httpsDisabled, .portInUse(8443),
             .funnelOn(443), .consentRequired(URL(string: "https://login.tailscale.com/f/serve")!)
         ]
-        for error in errors { XCTAssertFalse(RemoteControlSettingsView.message(error).isEmpty, "\(error)") }
-        XCTAssertTrue(RemoteControlSettingsView.message(.portInUse(8443)).contains("8443"))
+        for error in errors { XCTAssertFalse(MCPAccessSections.message(error).isEmpty, "\(error)") }
+        XCTAssertTrue(MCPAccessSections.message(.portInUse(8443)).contains("8443"))
     }
 
     /// INT-07: MCP tools drive the real model through the same authorizer and service as the socket.

@@ -75,6 +75,11 @@ final class MobileWorkspaceTests: XCTestCase {
         XCTAssertEqual(model.pane("p3")?.agent?.phase, .needsInput)
         XCTAssertEqual(model.needsYou.map(\.id), ["p1", "p3"])
         XCTAssertEqual(model.pane("p3")?.agent?.since, MobileWorkspace.date("2026-11-30T10:04:59Z"))
+        XCTAssertEqual(model.pane("p3")?.agent?.stateSince, "2026-11-30T10:04:59Z", "the Mac's text, for expectedStateSince")
+        XCTAssertEqual(model.pane("p1")?.agent?.stateSince, "2026-11-30T10:00:00.000Z")
+        // Without the Mac's `since`, the phone shows the envelope's time but never answers with it.
+        XCTAssertTrue(model.apply(event: try json(#"{"type": "agent.state", "at": "2026-11-30T10:06:00Z", "data": {"paneId": "p3", "state": "working"}}"#)))
+        XCTAssertNil(model.pane("p3")?.agent?.stateSince)
         // An agent the phone hasn't seen start, a renamed tab, a closed pane: a fresh workspace.get.
         XCTAssertFalse(model.apply(event: try json(#"{"type": "agent.state", "data": {"paneId": "p4", "state": "working"}}"#)))
         XCTAssertFalse(model.apply(event: try json(#"{"type": "tab.updated", "data": {"changed": ["title"]}}"#)))

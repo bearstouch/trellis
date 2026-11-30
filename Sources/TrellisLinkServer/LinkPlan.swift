@@ -72,7 +72,7 @@ public struct LinkPlan: Equatable, Sendable {
     }
 }
 
-/// What each path is doing now, shown in Settings → Devices.
+/// What each path is doing now, shown in Settings → Remote Access.
 public enum LinkPathStatus: Equatable, Sendable {
     case off
     case listening([String])

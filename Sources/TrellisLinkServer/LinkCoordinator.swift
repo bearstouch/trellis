@@ -28,7 +28,7 @@ public actor LinkCoordinator {
         self.sleep = sleep; self.report = report
     }
 
-    /// New settings from Settings → Devices (or the restored workspace): applied at once.
+    /// New settings from Settings → Remote Access (or the restored workspace): applied at once.
     public func apply(_ settings: MobileLinkSettings) async {
         self.settings = settings
         await refresh(force: true)

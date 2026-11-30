@@ -87,7 +87,7 @@ Lookups follow `nextCursor` to the end. A name that matches several resources ex
 | `agent start` | `agent.start` | `--agent`, one placement, `[--directory DIR] [--resume]` |
 | `agent install` | `agent.install` | `--agent`, one placement |
 | `agent restart` | `agent.restart` | `--session [--resume]` |
-| `agent respond` | `agent.respond` | `--session --action approve\|reject\|reply [--text T] [--expected-state S]` |
+| `agent respond` | `agent.respond` | `--session --action approve\|reject\|reply [--text T] [--expected-state S] [--expected-state-since T]` |
 | `host list` | `host.list` | `[--query TEXT] [--tags a,b]` |
 | `host get` / `delete` | `host.get` / `delete` | `--host` |
 | `host create` | `host.create` | `--name --destination [--user] [--port] [--identity-file] [--tags]` |

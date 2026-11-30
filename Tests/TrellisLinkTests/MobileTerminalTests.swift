@@ -121,6 +121,9 @@ final class MobileTerminalTests: XCTestCase {
         XCTAssertNil(approve["text"])
         XCTAssertNil(MobileAction.respond(session: "s1", .reject, text: "ignored")["text"])
         XCTAssertEqual(MobileAction.respond(session: "s1", .reply, text: "use main")["text"], .string("use main"))
+        XCTAssertNil(approve["expectedStateSince"])
+        let pinned = MobileAction.respond(session: "s1", .approve, stateSince: "2026-11-30T10:00:00.123Z")
+        XCTAssertEqual(pinned["expectedStateSince"], .string("2026-11-30T10:00:00.123Z"), "the Mac's own text, sent back unchanged")
     }
 
     func testFailuresSayWhatHappened() {

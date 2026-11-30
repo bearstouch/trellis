@@ -21,7 +21,7 @@ final class SettingsFormTests: XCTestCase {
             AnyView(AppearanceSettingsView(model: model)), AnyView(LaunchSettingsView(model: model)),
             AnyView(SessionBrokerStatusView(model: model)), AnyView(KeyboardSettingsView(model: model)),
             AnyView(ThemePreviewView(workspace: model)), AnyView(AgentSettingsView(model: model)),
-            AnyView(RemoteControlSettingsView(model: model, showAutomation: {}))
+            AnyView(RemoteAccessSettingsView(model: model, showAutomation: {}))
         ]
         for name in [NSAppearance.Name.darkAqua, .aqua] {
             for pane in panes {

@@ -253,7 +253,7 @@ public actor GrantStore {
         return records.first { $0.device?.publicKey == deviceKey && $0.isActive(at: now()) }.map(merged)
     }
 
-    /// Records that a device connected (Settings → Devices shows when and over which path). Best effort: a failed write
+    /// Records that a device connected (Settings → Remote Access shows when and over which path). Best effort: a failed write
     /// keeps the new time in memory for the next one.
     public func recordSeen(_ id: UUID, path: DevicePath?) {
         guard let index = records.firstIndex(where: { $0.id == id }), case .device(var device) = records[index].principal, records[index].isActive(at: now()) else { return }
@@ -264,7 +264,7 @@ public actor GrantStore {
         try? persist(next)
     }
 
-    /// Revokes every device not seen for `DeviceGrant.unseenLimit`, saying why (Settings → Devices shows it).
+    /// Revokes every device not seen for `DeviceGrant.unseenLimit`, saying why (Settings → Remote Access shows it).
     public func revokeUnseenDevices() {
         let at = now()
         for grant in records where grant.revokedAt == nil {

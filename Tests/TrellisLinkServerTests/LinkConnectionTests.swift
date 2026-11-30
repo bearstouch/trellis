@@ -325,6 +325,42 @@ final class LinkConnectionTests: XCTestCase {
         } catch { XCTAssertEqual(error, .connectionLost) }
     }
 
+    /// MC-19, MC-13: the Mac runs the input, the connection drops before the answer reaches the phone, and the phone sends
+    /// it again with the same `idempotencyKey` on the next connection: the Mac answers from its record and types it once.
+    func testInputLostMidCallIsSentAgainButTypedOnce() async throws {
+        harness.server.stop()
+        let domain = CountingDomain()
+        harness = LinkHarness(domain: domain)
+        await harness.start()
+        harness.server.apply(harness.plan())
+        let session = harness.session(try await paired())
+        let inbox = await updates(session)
+        await session.start()
+        let connected = await session.waitForState { $0 == .connected(.local) }
+        XCTAssertTrue(connected)
+        let grants = await harness.store.grants
+        let grant = try XCTUnwrap(grants.first { $0.isDevice })
+        // The first run drops every connection of the device while the call is running, so its answer is lost.
+        let (server, handler) = (harness.server, harness.handler)
+        domain.onPerform = { _ in
+            domain.onPerform = nil
+            server.closeConnections(await handler.connections(for: grant.id))
+            // Answer only once the phone has seen the connection go, so the answer can't make it out.
+            _ = await session.waitForState { if case .connected = $0 { false } else { true } }
+        }
+        let params = MobileAction.input(session: domain.session.uuidString, bytes: [0x6c, 0x73, 0x0d], key: "lost-answer-1")
+        let answer = try await session.callIdempotent("session.sendInput", params)
+        XCTAssertEqual(answer["method"]?.string, "session.sendInput")
+        XCTAssertEqual(answer["runs"]?.number, 1, "the resend got the first run's answer")
+        XCTAssertEqual(domain.count("session.sendInput"), 1, "typed once, though sent twice")
+        XCTAssertGreaterThanOrEqual(reconnects(inbox), 1, "the answer was lost with the connection, so the phone sent it again on a new one")
+
+        // A new key is new input: it runs.
+        _ = try await session.callIdempotent("session.sendInput", MobileAction.input(session: domain.session.uuidString, bytes: [0x0d], key: "lost-answer-2"))
+        XCTAssertEqual(domain.count("session.sendInput"), 2)
+        await session.stop()
+    }
+
     // MARK: MC-10: revoking
 
     func testRevokeClosesTheConnectionWithinASecondAndTheNextConnectionIsRefused() async throws {

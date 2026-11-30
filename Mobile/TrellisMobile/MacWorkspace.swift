@@ -312,11 +312,11 @@ final class MirrorController {
     // MARK: Answering (MC-14)
 
     /// Returns the failure in words, or nil once the Mac took it.
-    func answer(_ answer: MobileAction.Answer, text: String? = nil) async -> String? {
+    func answer(_ answer: MobileAction.Answer, text: String? = nil, stateSince: String? = nil) async -> String? {
         guard let workspace, workspace.live, let id = sessionID else { return MobileAction.words(.notSent) }
         guard await workspace.gate?.authorize() ?? true else { return Self.notConfirmed }
         do {
-            _ = try await workspace.session.callIdempotent("agent.respond", MobileAction.respond(session: id, answer, text: text))
+            _ = try await workspace.session.callIdempotent("agent.respond", MobileAction.respond(session: id, answer, text: text, stateSince: stateSince))
             return nil
         } catch {
             return MobileAction.words(MobileAction.failure(error, answering: true))

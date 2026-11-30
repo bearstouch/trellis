@@ -37,7 +37,7 @@ Epics follow the page's [release phases](../mobile-connect.md#release-phases): p
 | MC-22 | Show the decrypted notification | FR-MC13 | MC-21 | 3 |
 | MC-23 | Act from a notification | FR-MC14 | MC-22, MC-14 | 5 |
 | **Epic 5** | **After the first release** | | | |
-| MC-24 | Keep the Mac awake while agents run | FR-MC15 | None | 2 |
+| MC-24 | Keep the Mac awake while agents run (done early, with phase 1) | FR-MC15 | None | 2 |
 | MC-25 | Live Activity for a working agent | Known limits | MC-21 | 5 |
 | MC-26 | Several Macs on one phone | Known limits | MC-19 | 5 |
 | MC-17 | A relay for users without Tailscale (optional) | FR-MC16 | MC-2, MC-29 | 8 |
@@ -116,7 +116,7 @@ Today an `AutomationGrant` requires a `tokenHash` and an `expiresAt`. This story
 - [x] **Given** a local process, **when** it connects to the automation socket with a device's public key, **then** it isn't authenticated: device authentication is reachable only after the link handshake.
 - [x] **Given** the existing automation socket, **when** a peer of another user connects, **then** it is still rejected, and existing token grants keep working unchanged.
 - [x] **Given** a `grants.json` written by an older Trellis, **when** this version loads it, **then** every grant survives, and a file from a newer version is never overwritten. (Schema 2 loads whole and becomes schema 3 only once a device is paired; schema 4 is left untouched. `DeviceGrantTests`, `GrantStorageTests`.)
-- [ ] **Given** a device grant, **when** time passes, **then** it never expires by date, and a device not seen for 90 days is revoked, with Settings → Devices saying so (time injected in tests). (Revocation after 90 days unseen, its reason `unseen` and the revocation observers are done and tested. **Pending**: Settings → Devices showing it, MC-10.)
+- [ ] **Given** a device grant, **when** time passes, **then** it never expires by date, and a device not seen for 90 days is revoked, with Settings → Remote Access saying so (time injected in tests). (Revocation after 90 days unseen, its reason `unseen` and the revocation observers are done and tested. **Pending**: Settings → Remote Access showing it, MC-10.)
 - [x] **Given** a device's capabilities, **when** I read `session.get` through the link, **then** the same field-level rules apply as for an automation grant with those capabilities. (Compared at the projection, where field rules live, for four permission sets; the link itself comes with MC-7.)
 
 ### MC-5: Check agent events for the phone
@@ -130,7 +130,7 @@ The `agent` topic and `agent.state` already ship in protocol 2 (`EventsV2.swift`
 - [x] **Given** a grant with `workspace.read`, **when** it subscribes to the `agent` topic, **then** it receives `agent.state` with the pane, session, agent ID, state and time. (`AgentTopicForPhoneTests`. The time is `since`, added to `agent.state`: when the run entered the state. The envelope's `at` is when it was sent.)
 - [x] **Given** a subscriber whose scope excludes the space, **when** that agent's state changes, **then** it receives nothing.
 - [x] **Given** any event on the topics the phone subscribes to, **when** I inspect it, **then** it carries no conversation text, prompt, command line or arguments, and a test pins this. (Field lists pinned per agent event type, and no text-like field on the other topics.)
-- [ ] **Given** the state-change time in `agent.state`, **when** `agent.respond` is called with it as `expectedStateSince` (MC-23), **then** it identifies that state change exactly. (`since` equals `agent.runs`' `since` for the same run (`AutomationV2AgentTests`). **Pending**: the `agent.respond` side, MC-23.)
+- [x] **Given** the state-change time in `agent.state`, **when** `agent.respond` is called with it as `expectedStateSince` (MC-23), **then** it identifies that state change exactly. (`since` equals `agent.runs`' `since` for the same run, and `agent.respond` refuses any other time with `INVALID_STATE`, including a newer prompt in the same state (`AutomationV2AgentTests.testExpectedStateSinceAnswersOnlyThatStateChange`). The `agent.respond` side was brought forward from MC-23; the phone's agent bar sends it too.)
 
 ### MC-6: Mirror attach API with a repaint
 
@@ -189,7 +189,7 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 - [x] **Given** a device on the tailnet that isn't paired, **when** it connects, **then** it gets no workspace data and is refused at the handshake. (The same handshake check on every path.)
 - [x] **Given** **Allow over Tailscale** is turned off, **when** the setting changes, **then** the Tailscale listener stops and connections over Tailscale close, and local connections stay open. (`testTurningAPathOffClosesOnlyThatPathsConnections`.)
 - [x] **Given** many connections or stalled handshakes over Tailscale, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive. (The same limits count every path.)
-- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again. (The confirmation is in Settings → Devices. **Pending**: seen in the running app.)
+- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again. (The confirmation is in Settings → Remote Access. **Pending**: seen in the running app.)
 - [ ] **Given** a real iPhone on mobile data with Tailscale on **(manual)**, **when** I open the Mac, **then** it connects, and the app shows **Tailscale**.
 - [ ] **Given** a tailnet access policy that blocks the phone from the Mac's port **(manual)**, **when** the phone connects, **then** it reports the Mac as unreachable with the Tailscale hint (MC-15), and nothing crashes.
 
@@ -202,7 +202,7 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 **Acceptance criteria**
 
 - [ ] **Given** **Allow on this network** and **Allow over Tailscale** are both off, **when** I choose **Pair iPhone or iPad…**, **then** Trellis says pairing needs one, offers to turn on either, and shows no code until one is on. (No code without a path (`testNoCodeUntilAPathIsOn`); the sheet offers both switches. **Pending**: seen in the running app.)
-- [ ] **Given** **Settings → Devices**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes. (The code expires after 300 seconds (`LinkPairingTests`); the sheet draws it with Core Image and counts down. **Pending**: seen in the running app.)
+- [ ] **Given** **Settings → Remote Access**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes. (The code expires after 300 seconds (`LinkPairingTests`); the sheet draws it with Core Image and counts down. **Pending**: seen in the running app.)
 - [x] **Given** **Allow on this network** is on, **when** the code is made, **then** it holds the Mac's local addresses in `lan`. (`LinkPairingTests`.)
 - [x] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** the code is made, **then** it holds the Mac's MagicDNS name and Tailscale addresses in `ts`. (`LinkPairingTests`.)
 - [x] **Given** a path that is off, **when** the code is made, **then** it holds no address for that path. (`LinkPairingTests`.)
@@ -249,7 +249,7 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 - [x] **Given** a reconnect, **when** the events are still in the ring, **then** they resume from the last sequence. (`testAfterALostConnectionItReconnectsAndResumesFromTheLastSequence`.)
 - [x] **Given** an `events.gap`, **when** it arrives, **then** the phone takes a fresh snapshot. (`testAGapAsksForAFreshSnapshot`: the session asks the app for one; the snapshot itself is MC-11.)
 - [x] **Given** the Mac restarted, **when** the phone reconnects, **then** it detects the new instance and takes a fresh snapshot. (`testARestartedMacAsksForAFreshSnapshot`.)
-- [ ] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice. (`LinkSession.callIdempotent` resends once with the same key. **Pending**: a test that loses the connection mid-call; typing arrives with MC-13.)
+- [x] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice. (`LinkSession.callIdempotent` waits for a new connection and resends with the same key; while the Mac's first run is still going, the resend's `CONFLICT` is asked again until the window ends. `LinkConnectionTests.testInputLostMidCallIsSentAgainButTypedOnce` runs the input on the real link server, drops the connection before the answer, and sees it typed once.)
 - [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac. (The session reports `.reconnected`, and open terminals subscribe and attach again. **Pending**: seen in the app.)
 - [ ] **Given** the app goes to the background and returns, **when** it is foregrounded, **then** it reconnects and refreshes without user action. (The app stops sessions in the background and starts them in the foreground. **Pending**: observed on a device.)
 - [ ] **Given** a real phone with a terminal open and Tailscale on **(manual)**, **when** I walk out of Wi-Fi range, **then** it moves to **Tailscale** and the terminal still matches the Mac.
@@ -260,13 +260,14 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 
 **Acceptance criteria**
 
-- [ ] **Given** paired devices, **when** I open **Settings → Devices**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**). (Built, with revocation reasons ("not seen for 90 days"). **Pending**: seen in the running app.)
+- [ ] **Given** paired devices, **when** I open **Settings → Remote Access**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**). (Built, with revocation reasons ("not seen for 90 days"). **Pending**: seen in the running app.)
 - [x] **Given** a connected device, **when** I choose **Revoke**, **then** its connections and subscriptions close within a second. (`testRevokeClosesTheConnectionWithinASecondAndTheNextConnectionIsRefused`, with the app's revocation observer's steps.)
 - [ ] **Given** a revoked device, **when** it tries to connect, **then** it is refused, and the phone says it's no longer paired. (The session ends in `notPaired` and stops retrying until the app comes back to the foreground, since the refusal is unauthenticated; the app shows "No longer paired". **Pending**: seen in the app.)
-- [ ] **Given** a revoked device, **when** one of its agents changes state, **then** no push is sent. (**Pending**: pushes arrive in phase 2, MC-21.)
 - [x] **Given** a revoked device with a request in flight, **when** the revoke lands, **then** the request doesn't take effect afterwards. (`testARequestAfterRevocationDoesNotRun`: the live grant check answers `AUTH_REQUIRED`.)
 - [ ] **Given** **Remove** on the phone, **when** I confirm, **then** that Mac's keys and records are deleted on the phone. (`SavedMacStoreTests`; the app deletes the phone's key with the last Mac. **Pending**: observed on a device.)
 - [x] **Given** a device's permissions are edited, **when** I save, **then** the new limits apply to its open connection without re-pairing. (`testEditedPermissionsApplyToTheOpenConnectionWithoutPairingAgain`: a narrowing closes the connection and the phone signs in again; a widening applies at once.)
+
+No push reaches a revoked device: that check moved to MC-21, with pushes.
 
 ---
 
@@ -318,7 +319,7 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 - [ ] **Given** the keyboard button, **when** I tap it, **then** the system keyboard opens, and typed text reaches the session. (Built. **Pending**: on a device.)
 - [ ] **Given** a session in application cursor mode, **when** I tap an arrow, **then** the bytes match that mode. (Bytes per mode tested; the mode is the terminal's, restored by the repaint's modes. **Pending**: in `vim` on a phone.)
 - [ ] **Given** no **Type into sessions**, **when** I open the terminal, **then** the key bar, keyboard and composer aren't offered. (Built: hidden, and the terminal can't take the keyboard. **Pending**: seen in the app.)
-- [ ] **Given** a path change while input is in flight, **when** it is retried, **then** its `idempotencyKey` keeps it from being typed twice. (Every send is `callIdempotent` with a key. **Pending**: a test that loses the connection mid-call, as in MC-19.)
+- [x] **Given** a path change while input is in flight, **when** it is retried, **then** its `idempotencyKey` keeps it from being typed twice. (Every send is `callIdempotent` with a key; `testInputLostMidCallIsSentAgainButTypedOnce`, as in MC-19.)
 - [ ] **Given** the session has ended or the connection is lost, **when** I type, **then** nothing is queued for later, and the app says it wasn't sent. (A call with no connection now fails at once (`testInputWithNoConnectionFailsAtOnceAndIsNeverQueued`; it used to wait up to 8 s), and a failed send drops what waits. **Pending**: the words seen in the app.)
 
 ### MC-14: Answer an agent from the terminal
@@ -446,12 +447,12 @@ Sending the wrong answer to an agent is the most dangerous failure in this featu
 - [ ] **Given** a needs-you notification and a device with **Answer agents** or **Type into sessions**, **when** it opens, **then** it offers **Approve**, **Reject** and **Reply**.
 - [ ] **Given** a device with neither, or a done or error notification, **when** it opens, **then** it offers no action that sends input.
 - [ ] **Given** **Approve**, **Reject** or **Reply**, **when** chosen, **then** the phone reconnects to the Mac in the background, locally or over Tailscale, and calls `agent.respond` for that session only, with `expectedState: needsInput` and `expectedStateSince` from the notification.
-- [ ] **Given** `agent.respond` with `expectedStateSince`, **when** the run's state changed after that time, even back to needs input for a newer prompt, **then** it is refused with `INVALID_STATE` and no byte is written, and a test covers the race.
+- [x] **Given** `agent.respond` with `expectedStateSince`, **when** the run's state changed after that time, even back to needs input for a newer prompt, **then** it is refused with `INVALID_STATE` and no byte is written, and a test covers the race. (Done early, with MC-5: `testExpectedStateSinceAnswersOnlyThatStateChange`.)
 - [ ] **Given** the session ended or the pane was closed, **when** I choose an action, **then** nothing is sent, and the phone says so.
 - [ ] **Given** the Mac is unreachable within the time iOS allows, **when** I choose an action, **then** nothing is queued for later, and the phone says it wasn't sent.
 - [ ] **Given** **Require Face ID to send** is on, **when** I choose an action, **then** Face ID is asked first, and a failure sends nothing.
 - [ ] **Given** tapping the notification itself, **when** the app opens, **then** it shows that pane's terminal.
-- [ ] **Given** `docs/api/methods.md`, **when** this ships, **then** it documents `expectedStateSince`.
+- [x] **Given** `docs/api/methods.md`, **when** this ships, **then** it documents `expectedStateSince`. (Also in the CLI as `--expected-state-since`.)
 - [ ] **Given** a real device, locked, on mobile data with Tailscale on **(manual)**, **when** I approve a real Claude Code permission prompt, **then** the agent continues on the Mac.
 
 ---
@@ -464,10 +465,13 @@ Sending the wrong answer to an agent is the most dangerous failure in this featu
 
 **Acceptance criteria**
 
-- [ ] **Given** the setting, which is off by default, **when** it is off, **then** Trellis holds no system activity for this purpose.
-- [ ] **Given** the setting is on and an agent pane is working, **when** I check the system's assertions, **then** Trellis holds an activity.
-- [ ] **Given** no agent pane is working, **when** the last one stops, **then** the activity is released.
-- [ ] **Given** the setting is turned off or Trellis quits while an agent works, **when** that happens, **then** the activity is released.
+It is **Keep this Mac awake while agents run** in Settings → Remote Access, saved with the link settings (`keepAwakeWhileAgentsWork`). It prevents idle sleep only: closing the lid still sleeps the Mac.
+
+- [x] **Given** the setting, which is off by default, **when** it is off, **then** Trellis holds no system activity for this purpose. (`KeepAwakeTests`, with the activity injected.)
+- [x] **Given** the setting is on and an agent pane is working, **when** I check the system's assertions, **then** Trellis holds an activity. (One activity however many agents work; `testTheRealActivityShowsInTheSystemsAssertions` finds it in `pmset -g assertions`, and gone after.)
+- [x] **Given** no agent pane is working, **when** the last one stops, **then** the activity is released. (Also when its pane closes.)
+- [x] **Given** the setting is turned off or Trellis quits while an agent works, **when** that happens, **then** the activity is released. (Turning it off is tested; on quit, `applicationWillTerminate` releases it, and the system drops it with the process anyway.)
+- [ ] **Given** the toggle in Settings → Remote Access, **when** I look at it **(manual)**, **then** it reads as above, with its help text. (**Pending**: seen in the running Settings pane.)
 
 ### MC-25: Live Activity for a working agent
 

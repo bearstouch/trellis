@@ -196,7 +196,7 @@ enum CLIParams {
             set("directory", "directory"); flag("resume", "resume")
         case "agent restart": params["sessionId"] = try uuid("session"); flag("resume", "resume")
         case "agent respond":
-            params["sessionId"] = try uuid("session"); set("action", "action"); set("text", "text"); set("expectedState", "expected-state")
+            params["sessionId"] = try uuid("session"); set("action", "action"); set("text", "text"); set("expectedState", "expected-state"); set("expectedStateSince", "expected-state-since")
         case "remote open": params["hostId"] = try host(); set("name", "name"); flag("start", "start")
         case "remote status", "remote helper install": params["hostId"] = try host()
         case "remote reconnect": params["hostId"] = try host(); flag("interactive", "interactive")

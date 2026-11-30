@@ -93,7 +93,7 @@ Formatting uses the toolchain's `swift format` with the repo [`.swift-format`](.
 | `swift run Trellis` | Runs against your **real** workspace in Application Support |
 | `swift run Trellis --state-directory /abs/path` | Uses a separate workspace and theme library (recommended for development) |
 | `swift run Trellis --fixture` | Starts an isolated, fixed-shell demo window whose child exits with code 7. The window stays open for inspection |
-| `swift run Trellis --no-mcp` | Never starts the MCP server or touches Tailscale for this launch, whatever Settings → Remote Control says. `--fixture` implies it. |
+| `swift run Trellis --no-mcp` | Never starts the MCP server or touches Tailscale for this launch, whatever Settings → Remote Access says. `--fixture` implies it. |
 | `scripts/run-feasibility.sh` | Assembles `.build/Trellis.app`, ad-hoc signs and verifies it, then opens it. Use this when you need a real bundle (icon, Info.plist, resources) |
 | `scripts/run-feasibility.sh --build-only` | Same as above without opening a window |
 

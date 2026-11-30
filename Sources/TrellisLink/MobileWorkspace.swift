@@ -14,6 +14,9 @@ public struct MobileWorkspace: Equatable, Sendable {
         public var phase: AgentPhase
         /// When the run entered `phase` (`since`).
         public var since: Date?
+        /// The Mac's own text for `since`, sent back as `expectedStateSince` so an answer reaches only this state change
+        /// (MC-5). Nil when the Mac didn't say, rather than a time the phone made up.
+        public var stateSince: String? = nil
     }
 
     public struct Pane: Equatable, Sendable, Identifiable {
@@ -75,7 +78,7 @@ public struct MobileWorkspace: Equatable, Sendable {
         var runs: [String: AgentRun] = [:]
         for run in workspace["agentRuns"]?.array ?? [] {
             guard let pane = run["paneId"]?.string, let agentID = run["agentId"]?.string, let phase = run["state"]?.string.flatMap(AgentPhase.init(rawValue:)) else { continue }
-            runs[pane] = AgentRun(agentID: agentID, name: names[agentID] ?? Self.name(agentID), phase: phase, since: run["since"]?.string.flatMap(Self.date))
+            runs[pane] = AgentRun(agentID: agentID, name: names[agentID] ?? Self.name(agentID), phase: phase, since: run["since"]?.string.flatMap(Self.date), stateSince: run["since"]?.string)
         }
         var panes: [String: Pane] = [:]
         for pane in workspace["panes"]?.array ?? [] {
@@ -131,6 +134,7 @@ public struct MobileWorkspace: Equatable, Sendable {
                     guard spaces[s].tabs[t].panes[p].agent != nil else { return false }
                     spaces[s].tabs[t].panes[p].agent?.phase = phase
                     spaces[s].tabs[t].panes[p].agent?.since = since
+                    spaces[s].tabs[t].panes[p].agent?.stateSince = params["data"]?["since"]?.string
                     return true
                 }
             }

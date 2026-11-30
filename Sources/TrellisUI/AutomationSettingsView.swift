@@ -19,7 +19,7 @@ public final class GrantListModel: ObservableObject {
         case failed(GrantError, applied: Bool)
     }
 
-    /// Token grants only: paired devices are listed in Settings → Devices (FR-MC05).
+    /// Token grants only: paired devices are listed in Settings → Remote Access (FR-MC05).
     public func refresh() async {
         grants = await store.grants.filter { !$0.isDevice }.sorted { $0.createdAt > $1.createdAt }
         now = await store.currentDate()

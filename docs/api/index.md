@@ -17,7 +17,7 @@ The server lives in `Sources/TrellisControl` (transport, authorization and the m
 | [Events](events.md) | Topics, event types, subscriptions, `events.poll`, and reading terminal output |
 | [Layouts](layouts.md) | Declarative layout documents (version 3) and the validate → plan → apply flow |
 | [CLI](cli.md) | The `trellis` command-line client |
-| [MCP server](mcp.md) | The optional MCP transport for agents, and Settings → Remote Control |
+| [MCP server](mcp.md) | The optional MCP transport for agents, and Settings → Remote Access |
 | [Migration](migration.md) | Protocol 1 → 2 mapping for methods, grants, the CLI and MCP tools |
 
 How protocol 2 was built, phase by phase, is recorded in the [implementation history](../project/api-v2-implementation.md).
