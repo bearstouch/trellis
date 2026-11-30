@@ -96,13 +96,15 @@ scripts/generate-app-icon.sh                  # regenerate icons from Design/App
 Sources/
   TrellisCore/       engine-independent domain: store, command service, persistence, themes
   TrellisPOSIX/      small C target for PTY and process-group spawning
-  TrellisTerminal/   all SwiftTerm-specific code (the only place SwiftTerm is imported)
+  TrellisTerminal/   all SwiftTerm-specific code (the only place SwiftTerm is imported on the Mac)
   TrellisUI/         SwiftUI/AppKit views, AppWorkspaceModel, Automation/V2 (the API adapter)
   TrellisControl/    local JSON-RPC server, framing, grants, events
   TrellisMCP/        optional MCP server (HTTP) over the same authorizer
   TrellisApp/        app entry point, menus, launch arguments
   TrellisRelease/    release manifest, CLI link planner, uninstall allow-list
   TrellisCLI/        `trellis` CLI logic (TrellisCLIMain is the executable)
+  TrellisLink/       mobile connect link protocol, portable (macOS and iOS), shared with Trellis Mobile
+Mobile/              Trellis Mobile (iOS): xcodegen spec, app, and its SwiftTerm module; build with scripts/build-ios.sh
 Tests/               one XCTest target per module
 ThirdParty/SwiftTerm vendored SwiftTerm 1.20.0 plus recorded patches
 docs/                this documentation, including schemas and the release guide

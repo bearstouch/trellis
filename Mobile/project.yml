@@ -1,0 +1,58 @@
+# Trellis Mobile (docs/features/mobile-connect.md). Generate the Xcode project with `scripts/build-ios.sh` (needs
+# xcodegen); the generated TrellisMobile.xcodeproj isn't committed.
+name: TrellisMobile
+options:
+  bundleIdPrefix: com.bearstouch.trellis
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+packages:
+  Trellis:
+    path: ..
+  SwiftTerm:
+    path: ../ThirdParty/SwiftTerm
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  TrellisMobile:
+    type: application
+    platform: iOS
+    sources: [TrellisMobile]
+    dependencies:
+      - package: Trellis
+        product: TrellisLink
+      - target: TrellisMobileTerminal
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bearstouch.trellis.mobile
+        PRODUCT_NAME: TrellisMobile
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Trellis
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+  # The only module of the app that imports SwiftTerm (MC-1), as TrellisTerminal is on the Mac.
+  TrellisMobileTerminal:
+    type: framework
+    platform: iOS
+    sources: [TrellisMobileTerminal]
+    dependencies:
+      - package: SwiftTerm
+        product: SwiftTerm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bearstouch.trellis.mobile.terminal
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  TrellisMobile:
+    build:
+      targets:
+        TrellisMobile: all

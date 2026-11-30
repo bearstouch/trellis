@@ -27,12 +27,13 @@ flowchart TD
 | --- | --- | --- |
 | `TrellisCore` | Domain logic that doesn't depend on the terminal engine. Bundles `Resources/Themes`. | `WorkspaceStore` (actor), `WorkspaceCommand`, `WorkspaceCommandService`, `WorkspacePersistence`, `LocalSessionController`, `LocalLaunchValidator`, `SessionClosureCoordinator`, `HostLibrary`, `SavedHost`, `LayoutPlanner`, `ThemeLibrary`, `ThemeValidator`, `LinkPolicy`, `SecretRedactor`, `OutputJournal`, `ScrollbackBudget` |
 | `TrellisPOSIX` | A small C target for PTY spawning and process identity | `trellis_spawn_pty`, `trellis_read_process_identity` |
-| `TrellisTerminal` | All SwiftTerm-specific code. **The only module that imports SwiftTerm.** | `NativeTerminal`, `PTYProcess`, `AccessibleTerminalView`, `TerminalScrollback`, `PaneTextSearch`, `TerminalSelectionBookmark`, `TerminalAppearance` |
+| `TrellisTerminal` | All SwiftTerm-specific code. **The only Mac module that imports SwiftTerm** (Trellis Mobile's is `Mobile/TrellisMobileTerminal`). | `NativeTerminal`, `PTYProcess`, `AccessibleTerminalView`, `TerminalScrollback`, `PaneTextSearch`, `TerminalSelectionBookmark`, `TerminalAppearance` |
 | `TrellisControl` | The local automation server | `ControlServer`, `ControlEndpoint`, `ControlSession`, `ControlFramer`, `AuthorizingControlHandler`, `MethodCatalogV2` (the method catalog), `DispatcherV2`, `ProjectionV2`, `GrantStore`, `KeychainGrantSecretStore`, `EventHubV2`, `LayoutJSON`, `PortableDocument` |
 | `TrellisMCP` | The optional MCP server: an HTTP transport over the same authorizer ([MCP server](../api/mcp.md)) | `MCPServer`, `MCPListener`, `MCPEndpoint`, `MCPTools`, `HTTPRequestParser` |
 | `TrellisUI` | SwiftUI and AppKit views, and the bridge between the store, the views and the terminals | `AppWorkspaceModel` (`@MainActor ObservableObject`), `AutomationServiceV2` (`Automation/V2/`, one file per API area), `WorkspaceRootView`, `PaneTreeView`, `HostListModel`, `DiagnosticsExporter`, `PortableTransfer`, settings views |
 | `TrellisApp` | The `Trellis` executable. Wires everything together. | `TrellisMain` (`@main`), `AppDelegate` (menus, shortcuts, termination), `EventForwarder` |
 | `TrellisRelease` | Release-time policy | `ReleaseManifest`, `CLILinkPlanner`, `UninstallPlanner`, `ReleaseChecklist` |
+| `TrellisLink` | The [mobile connect](../features/mobile-connect.md) link protocol, shared by the Mac and Trellis Mobile. Foundation only, built for macOS and iOS. | `PairingCode`, `LinkAddress`, `LinkFrame`, `LinkFrameDecoder`, `LinkMessage`, `LinkMessageAssembler`, `PairingHello`, `DeviceName` |
 | `TrellisCLI` / `TrellisCLIMain` | The `trellis-cli` executable, installed as `trellis` | `CLI`, `SocketTransport`, `Resolver`, `CLICommands` |
 
 ## Logical components
