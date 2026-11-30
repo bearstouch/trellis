@@ -44,6 +44,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Trellis
         INFOPLIST_KEY_NSCameraUsageDescription: Trellis scans the pairing code your Mac shows.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Trellis can ask for Face ID before it sends anything to your Mac.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Trellis connects to Trellis on your Mac over your local network.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

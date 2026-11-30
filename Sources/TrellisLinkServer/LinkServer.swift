@@ -147,10 +147,37 @@ public final class LinkServer: @unchecked Sendable {
         for connection in matching { connection.shutdown() }
     }
 
-    /// Queues an event line for a device connection; false when it isn't one of the link's.
+    /// Queues an event line for a device connection; false when it isn't one of the link's. Output events go through the
+    /// connection's pacer (MC-27); every other event is sent at once.
     public func push(_ data: Data, to controlID: UUID) -> Bool {
         guard let connection = lock.withLock({ connections.values.first { $0.controlID == controlID } }) else { return false }
+        if data.range(of: Self.outputMarker) != nil, let value = try? JSONDecoder().decode(LinkJSON.self, from: data), case .object(let params)? = value["params"],
+            let accepted = connection.sendOutput(params)
+        {
+            return accepted
+        }
         return connection.sendLines(data, now: now())
+    }
+
+    /// The hub encodes with sorted keys, so every `session.output` event holds these bytes.
+    private static let outputMarker = Data(#""type":"session.output""#.utf8)
+
+    /// Link-level messages from the phone (MC-27), read before protocol 2: an output acknowledgement is handled here and
+    /// goes no further; an attach starts that session's output afresh and then runs as usual. Returns true when consumed.
+    private func intercept(_ message: Data, on connection: LinkConnection) -> Bool {
+        let ack = message.range(of: Data(LinkOutput.ackNotification.utf8)) != nil
+        guard ack || message.range(of: Data("session.attachMirror".utf8)) != nil, let value = try? JSONDecoder().decode(LinkJSON.self, from: message),
+            let method = value["method"]?.string
+        else { return false }
+        switch method {
+        case LinkOutput.ackNotification:
+            if let session = value["params"]?["sessionId"]?.string, let cursor = value["params"]?["cursor"]?.string { connection.acknowledgeOutput(session: session, cursor: cursor) }
+            return value["id"] == nil
+        case "session.attachMirror":
+            if let session = value["params"]?["id"]?.string { connection.resumeOutput(session: session) }
+            return false
+        default: return false
+        }
     }
 
     // MARK: Pairing (MC-8)
@@ -196,7 +223,7 @@ public final class LinkServer: @unchecked Sendable {
             close(fd)
             return
         }
-        let connection = LinkConnection(fd: fd, binding: binding, outboundLimit: limits.outboundLimit)
+        let connection = LinkConnection(fd: fd, binding: binding, outboundLimit: limits.outboundLimit, now: now)
         let admitted = lock.withLock { () -> Bool in
             guard listeners[binding] != nil, connections.count < limits.maximumConnections, handshaking < limits.maximumHandshakes else { return false }
             connections[connection.id] = connection
@@ -322,6 +349,7 @@ public final class LinkServer: @unchecked Sendable {
         while true {
             guard let messages = connection.receive(bytes) else { return }
             for message in messages {
+                if intercept(message, on: connection) { continue }
                 // One JSON-RPC object per link message; the control session reads lines.
                 let (output, close) = Self.wait { await session.receive(message + [0x0A]) }
                 _ = connection.sendLines(output, now: now())
@@ -485,8 +513,15 @@ final class LinkConnection: @unchecked Sendable {
     private var _controlID: UUID?
     private var _refusal: LinkRefusal?
     private var _reservedOffer: UUID?
+    private var pacer = OutputPacer()
+    private var flushScheduled = false
+    private let pacing = DispatchQueue(label: "Trellis link output")
+    /// The channel's clock (key rotation), injected in tests; pacing itself runs on wall time.
+    private let now: @Sendable () -> Date
 
-    init(fd: Int32, binding: LinkBinding, outboundLimit: Int) { self.fd = fd; self.binding = binding; self.outboundLimit = outboundLimit }
+    init(fd: Int32, binding: LinkBinding, outboundLimit: Int, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.fd = fd; self.binding = binding; self.outboundLimit = outboundLimit; self.now = now
+    }
 
     var controlID: UUID? {
         get { lock.withLock { _controlID } }
@@ -536,6 +571,45 @@ final class LinkConnection: @unchecked Sendable {
         var ok = true
         for line in data.split(separator: 0x0A, omittingEmptySubsequences: true) { ok = send(message: Data(line), now: now) && ok }
         return ok
+    }
+
+    // MARK: Output (MC-27)
+
+    /// Holds a `session.output` event for the next batch. Nil when it isn't one; false once the connection is closed.
+    func sendOutput(_ params: [String: LinkJSON]) -> Bool? {
+        lock.withLock { () -> Bool? in
+            guard !closed else { return false }
+            guard pacer.add(params) else { return nil }
+            scheduleFlushLocked()
+            return true
+        }
+    }
+
+    func acknowledgeOutput(session: String, cursor: String) { lock.withLock { pacer.acknowledge(session: session, cursor: cursor) } }
+
+    func resumeOutput(session: String) { lock.withLock { pacer.resume(session: session) } }
+
+    private func scheduleFlushLocked() {
+        let wall = Date()
+        guard !flushScheduled, !closed, let due = pacer.due(now: wall) else { return }
+        flushScheduled = true
+        pacing.asyncAfter(deadline: .now() + max(0, due.timeIntervalSince(wall))) { [weak self] in self?.flushOutput() }
+    }
+
+    private func flushOutput() {
+        // Output may fill at most half the write queue, so events and answers always have room.
+        let events = lock.withLock { () -> [LinkJSON] in
+            flushScheduled = false
+            guard !closed else { return [] }
+            return pacer.flush(now: Date(), queued: queued, queueLimit: outboundLimit / 2)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        for event in events {
+            guard let body = try? encoder.encode(event) else { continue }
+            send(message: body, now: now())
+        }
+        lock.withLock { scheduleFlushLocked() }
     }
 
     @discardableResult

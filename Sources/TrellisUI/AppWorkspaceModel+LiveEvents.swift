@@ -52,6 +52,12 @@ extension AppWorkspaceModel {
             })
     }
 
+    /// FR-MC11: a terminal's grid changed, so a mirror of it attaches again. Coalesced by the hub while a window is dragged.
+    func liveSessionResized(paneID: UUID, columns: Int, rows: Int) {
+        guard onLiveEvents != nil, let ref = liveRef(paneID) else { return }
+        emitLive([.sessionResized(ref, columns: columns, rows: rows)])
+    }
+
     // MARK: Shell integration (FR-SI)
 
     /// One event per mark: a command started or finished, or the folder changed. Never the command line or program name.

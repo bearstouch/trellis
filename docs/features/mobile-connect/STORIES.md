@@ -229,7 +229,7 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 - [ ] **Given** a code with only `ts` and a phone on mobile data with Tailscale on, **when** it is scanned, **then** pairing completes the same way.
 - [ ] **Given** no address in the code answers (for example Tailscale is off on the phone), **when** it is scanned, **then** the phone says it can't reach the Mac and suggests joining the same Wi-Fi or turning on Tailscale, and nothing is saved. (`unreachable`, `testAPhoneThatCantReachAnyAddressSavesNothing`. **Pending**: the wording seen in the app.)
 - [ ] **Given** a QR code that isn't `trellis-pair:v1`, is malformed, or has an unknown version, **when** it is scanned, **then** the phone says why and connects nowhere. (Parse errors tested in `PairingCodeTests`; each has words in the app. **Pending**: seen in the app.)
-- [ ] **Given** the Mac approves, **when** the answer arrives, **then** the Mac is saved and the phone moves to its workspace without any further scan. (The phone gets the saved Mac with the welcome's addresses (`LinkPairingTests`). **Pending**: seen in the app; the workspace screen is MC-11.)
+- [ ] **Given** the Mac approves, **when** the answer arrives, **then** the Mac is saved and the phone moves to its workspace without any further scan. (The phone gets the saved Mac with the welcome's addresses (`LinkPairingTests`) and opens its **Spaces**. **Pending**: seen in the app.)
 - [ ] **Given** the Mac declines, the code expired or the handshake fails, **when** that happens, **then** the phone says which, and no record is saved. (Each is its own `PhonePairingError` (`LinkPairingTests`). **Pending**: seen in the app.)
 - [ ] **Given** a saved Mac, **when** the app is relaunched, **then** it reconnects by key over any saved address, with no code or token. (`LinkSession` with the saved key (`LinkConnectionTests`). **Pending**: an app relaunch observed.)
 - [x] **Given** the Mac's local or Tailscale addresses changed since pairing, **when** the phone next connects, **then** it replaces its saved addresses with the ones the Mac sends. (Every welcome replaces them (`SavedMacStoreTests`, `LinkConnectionTests`), and the app saves the record.)
@@ -250,7 +250,7 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 - [x] **Given** an `events.gap`, **when** it arrives, **then** the phone takes a fresh snapshot. (`testAGapAsksForAFreshSnapshot`: the session asks the app for one; the snapshot itself is MC-11.)
 - [x] **Given** the Mac restarted, **when** the phone reconnects, **then** it detects the new instance and takes a fresh snapshot. (`testARestartedMacAsksForAFreshSnapshot`.)
 - [ ] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice. (`LinkSession.callIdempotent` resends once with the same key. **Pending**: a test that loses the connection mid-call; typing arrives with MC-13.)
-- [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac. (The session reports `.reconnected`. **Pending**: terminals, MC-12.)
+- [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac. (The session reports `.reconnected`, and open terminals subscribe and attach again. **Pending**: seen in the app.)
 - [ ] **Given** the app goes to the background and returns, **when** it is foregrounded, **then** it reconnects and refreshes without user action. (The app stops sessions in the background and starts them in the foreground. **Pending**: observed on a device.)
 - [ ] **Given** a real phone with a terminal open and Tailscale on **(manual)**, **when** I walk out of Wi-Fi range, **then** it moves to **Tailscale** and the terminal still matches the Mac.
 
@@ -280,14 +280,14 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** a connected device, **when** **Spaces** opens, **then** it lists the spaces in scope in the Mac's sidebar order, each with its name, color, tab count and an agent summary in words (for example "1 needs you · 2 working").
-- [ ] **Given** agent panes that need me, in any space in scope, **when** **Spaces** opens, **then** they are listed first in a **Needs you** section, and tapping one opens its terminal.
-- [ ] **Given** a space, **when** I open it, **then** **Space** lists its tabs in the Mac's order with their titles and leading icons, and a split tab lists its panes under it.
-- [ ] **Given** agent tabs and panes, **when** they are listed, **then** each shows the agent's icon and **Working**, **Needs you**, **Done** or **Error** in words, never color alone.
-- [ ] **Given** the same network, **when** a tab is renamed, a tab or pane is added or closed, or an agent's state changes on the Mac, **then** the phone shows it within a second.
-- [ ] **Given** spaces outside the scope, **when** **Spaces** opens, **then** they don't appear in any form, including in the **Needs you** section.
-- [ ] **Given** a tab or pane is closed on the Mac while it is open on the phone, **when** the event arrives, **then** the phone returns to its space and says it closed.
-- [ ] **Given** an agent that needs me, **when** VoiceOver reads the row **(manual)**, **then** it says, for example, "Claude Code in api-server needs your input".
+- [ ] **Given** a connected device, **when** **Spaces** opens, **then** it lists the spaces in scope in the Mac's sidebar order, each with its name, tab count and an agent summary in words (for example "1 needs you · 2 working"). (Spaces have no color on the Mac, so the page now says none is shown. Order and summary tested in `MobileWorkspaceTests`. **Pending**: seen in the app.)
+- [ ] **Given** agent panes that need me, in any space in scope, **when** **Spaces** opens, **then** they are listed first in a **Needs you** section, and tapping one opens its terminal. (`testNeedsYouListsEveryWaitingAgentPaneAcrossSpaces`. **Pending**: seen in the app.)
+- [ ] **Given** a space, **when** I open it, **then** **Space** lists its tabs in the Mac's order with their titles and leading icons, and a split tab lists its panes under it. (Order and panes from `paneIds`, `testSpacesTabsAndPanesKeepTheMacsOrder`. **Pending**: seen in the app.)
+- [ ] **Given** agent tabs and panes, **when** they are listed, **then** each shows the agent's icon and **Working**, **Needs you**, **Done** or **Error** in words, never color alone. (`StateCapsule` shows the words with a symbol; words tested in `MobileWorkspaceTests`. **Pending**: seen in the app.)
+- [ ] **Given** the same network, **when** a tab is renamed, a tab or pane is added or closed, or an agent's state changes on the Mac, **then** the phone shows it within a second. (An `agent.state` is applied as it arrives; anything else takes a fresh `workspace.get` 0.1 s later (`testAnAgentStateEventUpdatesThePaneAndAnythingElseAsksForASnapshot`). **Pending**: timed on a phone.)
+- [ ] **Given** spaces outside the scope, **when** **Spaces** opens, **then** they don't appear in any form, including in the **Needs you** section. (The phone shows only `workspace.get`'s answer, which the grant scopes (MC-4). **Pending**: seen in the app.)
+- [ ] **Given** a tab or pane is closed on the Mac while it is open on the phone, **when** the event arrives, **then** the phone returns to its space and says it closed. (Built: `AppModel.terminalClosed`. **Pending**: seen in the app.)
+- [ ] **Given** an agent that needs me, **when** VoiceOver reads the row **(manual)**, **then** it says, for example, "Claude Code in api-server needs your input". (The label is `AgentWords.spoken`, tested.)
 
 ### MC-12: Open a tab or pane as a live terminal
 
@@ -295,17 +295,17 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** `session.output.read`, **when** I tap a tab, **then** its focused pane opens as a terminal, and when I tap a pane, that pane opens.
-- [ ] **Given** the terminal is open, **when** I compare it with the Mac, **then** it shows the same screen text and keeps updating.
-- [ ] **Given** a split tab, **when** its terminal is open, **then** a strip of its panes shows in the header, and tapping one switches to it without going back.
-- [ ] **Given** the title menu, **when** I pick another tab of the same space, **then** that tab's terminal opens.
-- [ ] **Given** the terminal, **when** I pinch, drag or double-tap, **then** it zooms, pans or fits the width, at the Mac's size.
-- [ ] **Given** the terminal is open, **when** I rotate the phone, open it or leave it, **then** the PTY size doesn't change and the Mac's layout stays the same.
-- [ ] **Given** the session is resized on the Mac, **when** the change arrives, **then** the mirror attaches again at the new size.
-- [ ] **Given** the phone reconnects after a loss, **when** output dropped out of the journal, **then** the terminal attaches again and matches the Mac, rather than showing a corrupted screen.
-- [ ] **Given** no `session.output.read`, **when** I tap a tab or pane, **then** the app says output isn't allowed, and shows no terminal.
-- [ ] **Given** the terminal is closed or the app goes to the background, **when** I inspect the device, **then** no output was written to disk.
-- [ ] **Given** the session shows hostile escape sequences, **when** they render, **then** they can't reach the clipboard, open links or send input without my action.
+- [ ] **Given** `session.output.read`, **when** I tap a tab, **then** its focused pane opens as a terminal, and when I tap a pane, that pane opens. (`focusedPane` tested. **Pending**: seen in the app.)
+- [ ] **Given** the terminal is open, **when** I compare it with the Mac, **then** it shows the same screen text and keeps updating. (The phone subscribes, attaches and joins output at the cursor's offset (`MirrorSplicer`, `MobileTerminalTests`: no byte missing or drawn twice). **Pending**: compared with the Mac on a phone.)
+- [ ] **Given** a split tab, **when** its terminal is open, **then** a strip of its panes shows in the header, and tapping one switches to it without going back. (Built. **Pending**: seen in the app.)
+- [ ] **Given** the title menu, **when** I pick another tab of the same space, **then** that tab's terminal opens. (Built. **Pending**: seen in the app.)
+- [ ] **Given** the terminal, **when** I pinch, drag or double-tap, **then** it zooms, pans or fits the width, at the Mac's size. (Built: the terminal is sized to the Mac's grid inside a zooming scroll view. **Pending**: on a phone.)
+- [ ] **Given** the terminal is open, **when** I rotate the phone, open it or leave it, **then** the PTY size doesn't change and the Mac's layout stays the same. (The phone sends no size; attaching changes nothing (MC-6). **Pending**: rotated on a phone.)
+- [ ] **Given** the session is resized on the Mac, **when** the change arrives, **then** the mirror attaches again at the new size. (New `session.resized` event, `testLiveSourcesEmitTheirEventsWithin250Milliseconds`; the mirror attaches again on it. **Pending**: seen in the app.)
+- [ ] **Given** the phone reconnects after a loss, **when** output dropped out of the journal, **then** the terminal attaches again and matches the Mac, rather than showing a corrupted screen. (A hole or a gap makes `MirrorSplicer` ask for a new attach (`testOutputOlderThanTheCursorIsDroppedAndAHoleAttachesAgain`); a new connection attaches again. **Pending**: seen in the app.)
+- [ ] **Given** no `session.output.read`, **when** I tap a tab or pane, **then** the app says output isn't allowed, and shows no terminal. (Built from `grant.get`. **Pending**: seen in the app.)
+- [ ] **Given** the terminal is closed or the app goes to the background, **when** I inspect the device, **then** no output was written to disk. (The mirror lives in memory only, is cleared when the terminal closes, and is covered while the app isn't in front, so the app switcher's snapshot holds none. **Pending**: inspected on a device.)
+- [ ] **Given** the session shows hostile escape sequences, **when** they render, **then** they can't reach the clipboard, open links or send input without my action. (The terminal's own replies are dropped (the Mac's terminal answered them), taps aren't mouse reports, and the clipboard and link callbacks do nothing. **Pending**: tried on a device.)
 
 ### MC-13: Type into a terminal
 
@@ -313,13 +313,13 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** **Type into sessions**, **when** I tap `Esc`, `Tab`, `⌃`, an arrow or `↩` on the key bar, **then** the session receives exactly that key's bytes.
-- [ ] **Given** `⌃` then `C`, **when** I type them, **then** the session receives `0x03`, and the modifier clears afterwards.
-- [ ] **Given** the keyboard button, **when** I tap it, **then** the system keyboard opens, and typed text reaches the session.
-- [ ] **Given** a session in application cursor mode, **when** I tap an arrow, **then** the bytes match that mode.
-- [ ] **Given** no **Type into sessions**, **when** I open the terminal, **then** the key bar, keyboard and composer aren't offered.
-- [ ] **Given** a path change while input is in flight, **when** it is retried, **then** its `idempotencyKey` keeps it from being typed twice.
-- [ ] **Given** the session has ended or the connection is lost, **when** I type, **then** nothing is queued for later, and the app says it wasn't sent.
+- [ ] **Given** **Type into sessions**, **when** I tap `Esc`, `Tab`, `⌃`, an arrow or `↩` on the key bar, **then** the session receives exactly that key's bytes. (`testTheKeyBarSendsExactlyEachKeysBytes`, `testInputCarriesItsBytesAndAnIdempotencyKey`. **Pending**: seen in the app.)
+- [ ] **Given** `⌃` then `C`, **when** I type them, **then** the session receives `0x03`, and the modifier clears afterwards. (`testControlThenCSendsETXAndTheModifierClears`. **Pending**: seen in the app.)
+- [ ] **Given** the keyboard button, **when** I tap it, **then** the system keyboard opens, and typed text reaches the session. (Built. **Pending**: on a device.)
+- [ ] **Given** a session in application cursor mode, **when** I tap an arrow, **then** the bytes match that mode. (Bytes per mode tested; the mode is the terminal's, restored by the repaint's modes. **Pending**: in `vim` on a phone.)
+- [ ] **Given** no **Type into sessions**, **when** I open the terminal, **then** the key bar, keyboard and composer aren't offered. (Built: hidden, and the terminal can't take the keyboard. **Pending**: seen in the app.)
+- [ ] **Given** a path change while input is in flight, **when** it is retried, **then** its `idempotencyKey` keeps it from being typed twice. (Every send is `callIdempotent` with a key. **Pending**: a test that loses the connection mid-call, as in MC-19.)
+- [ ] **Given** the session has ended or the connection is lost, **when** I type, **then** nothing is queued for later, and the app says it wasn't sent. (A call with no connection now fails at once (`testInputWithNoConnectionFailsAtOnceAndIsNeverQueued`; it used to wait up to 8 s), and a failed send drops what waits. **Pending**: the words seen in the app.)
 
 ### MC-14: Answer an agent from the terminal
 
@@ -327,15 +327,15 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** an agent pane, **when** its terminal is open, **then** the agent bar shows the agent's icon, its state in words and how long it has been in that state, and updates without my action.
-- [ ] **Given** the agent needs me and the device has **Answer agents** or **Type into sessions**, **when** I look at the bar, **then** it offers **Approve**, **Reject** and **Reply**.
-- [ ] **Given** **Approve**, **Reject** or **Reply**, **when** I choose it, **then** the phone calls `agent.respond` with `approve`, `reject` or `reply` and `expectedState: needsInput`, and nothing else is sent.
-- [ ] **Given** the agent moved on before my answer arrived, **when** the Mac answers `INVALID_STATE`, **then** nothing was sent, and the phone says the prompt changed.
-- [ ] **Given** **Type into sessions**, **when** I send a prompt from the composer, including quotes, `$()` and new lines, **then** it arrives as typed through `session.sendInput`, with no shell or Trellis interpretation.
-- [ ] **Given** the composer, **when** I use dictation, **then** the text appears in the composer and isn't sent until I send it.
-- [ ] **Given** **Answer agents** without **Type into sessions**, **when** I open an agent pane, **then** only **Approve**, **Reject** and **Reply** are offered; with neither, the terminal is read-only.
-- [ ] **Given** **Require Face ID to send** is on, **when** I first send after the app comes to the foreground, **then** Face ID is asked first, and a failure or cancel sends nothing.
-- [ ] **Given** a lost connection, **when** I answer or send, **then** nothing is sent later, the message stays in the composer, and the app says it wasn't sent.
+- [ ] **Given** an agent pane, **when** its terminal is open, **then** the agent bar shows the agent's icon, its state in words and how long it has been in that state, and updates without my action. (Built; durations in words tested. **Pending**: seen in the app.)
+- [ ] **Given** the agent needs me and the device has **Answer agents** or **Type into sessions**, **when** I look at the bar, **then** it offers **Approve**, **Reject** and **Reply**. (Either permission answers (`testPermissionsFollowTheGrant`). **Pending**: seen in the app.)
+- [ ] **Given** **Approve**, **Reject** or **Reply**, **when** I choose it, **then** the phone calls `agent.respond` with `approve`, `reject` or `reply` and `expectedState: needsInput`, and nothing else is sent. (`testAnswersCallAgentRespondOnlyWhileTheAgentNeedsYou`. **Pending**: against a real agent.)
+- [ ] **Given** the agent moved on before my answer arrived, **when** the Mac answers `INVALID_STATE`, **then** nothing was sent, and the phone says the prompt changed. (`testFailuresSayWhatHappened`. **Pending**: seen in the app.)
+- [ ] **Given** **Type into sessions**, **when** I send a prompt from the composer, including quotes, `$()` and new lines, **then** it arrives as typed through `session.sendInput`, with no shell or Trellis interpretation. (One `text` paste, as typed, then Return (`testTheComposerSendsTheTextAsTyped`). **Pending**: against a real agent.)
+- [ ] **Given** the composer, **when** I use dictation, **then** the text appears in the composer and isn't sent until I send it. (System dictation fills the field; only **Send** sends. **Pending**: on a device.)
+- [ ] **Given** **Answer agents** without **Type into sessions**, **when** I open an agent pane, **then** only **Approve**, **Reject** and **Reply** are offered; with neither, the terminal is read-only. (Built. **Pending**: seen in the app.)
+- [ ] **Given** **Require Face ID to send** is on, **when** I first send after the app comes to the foreground, **then** Face ID is asked first, and a failure or cancel sends nothing. (`SendGate` before every send, reset when the app leaves the foreground; the setting is on the **Macs** screen. **Pending**: on a device with Face ID.)
+- [ ] **Given** a lost connection, **when** I answer or send, **then** nothing is sent later, the message stays in the composer, and the app says it wasn't sent. (Built on the same no-queue rule as MC-13. **Pending**: seen in the app.)
 
 ### MC-15: Know when the Mac can't be reached
 
@@ -343,12 +343,12 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** the Mac can't be reached, **when** the phone gives up the current attempt, **then** it shows **Mac asleep or offline** with the last-seen time.
-- [ ] **Given** the Mac was paired with a Tailscale address and the phone isn't on the Mac's local network, **when** the Mac can't be reached, **then** the message also suggests checking that Tailscale is on.
-- [ ] **Given** last-known spaces and tabs are shown, **when** the Mac is offline, **then** states read as past ("Was working"), not as live capsules.
-- [ ] **Given** the Mac is offline, **when** I look at the terminal or the agent bar, **then** sending and answering are disabled.
-- [ ] **Given** the Mac comes back, **when** the phone reconnects, **then** the state is refreshed and the offline banner goes away without my action.
-- [ ] **Given** the device was revoked, **when** connecting fails for that reason, **then** the app says it's no longer paired, not that the Mac is offline.
+- [ ] **Given** the Mac can't be reached, **when** the phone gives up the current attempt, **then** it shows **Mac asleep or offline** with the last-seen time. (Built on every screen. **Pending**: seen in the app.)
+- [ ] **Given** the Mac was paired with a Tailscale address and the phone isn't on the Mac's local network, **when** the Mac can't be reached, **then** the message also suggests checking that Tailscale is on. (When Bonjour doesn't find the Mac here. **Pending**: seen in the app.)
+- [ ] **Given** last-known spaces and tabs are shown, **when** the Mac is offline, **then** states read as past ("Was working"), not as live capsules. (`testWhileOfflineStatesReadAsPast`. **Pending**: seen in the app.)
+- [ ] **Given** the Mac is offline, **when** I look at the terminal or the agent bar, **then** sending and answering are disabled. (Built, and refused in the model too. **Pending**: seen in the app.)
+- [ ] **Given** the Mac comes back, **when** the phone reconnects, **then** the state is refreshed and the offline banner goes away without my action. (A new connection refreshes and attaches open terminals again. **Pending**: seen in the app.)
+- [ ] **Given** the device was revoked, **when** connecting fails for that reason, **then** the app says it's no longer paired, not that the Mac is offline. (**Pending**: seen in the app.)
 
 ### MC-16: Use Trellis Mobile on iPad
 
@@ -356,11 +356,11 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** an iPad, **when** I open a Mac, **then** spaces and tabs are on the left and the selected tab or pane's terminal on the right.
-- [ ] **Given** an agent pane on iPad, **when** I select it, **then** its terminal opens with the agent bar.
+- [ ] **Given** an iPad, **when** I open a Mac, **then** spaces and tabs are on the left and the selected tab or pane's terminal on the right. (Built: `RootView`. **Pending**: on an iPad.)
+- [ ] **Given** an agent pane on iPad, **when** I select it, **then** its terminal opens with the agent bar. (**Pending**: on an iPad.)
 - [ ] **Given** a hardware keyboard **(manual)**, **when** I type, including control keys and arrows, **then** the session receives the matching bytes.
-- [ ] **Given** Split View or Slide Over at a narrow width, **when** the app resizes, **then** it falls back to the iPhone layout without losing the selected pane.
-- [ ] **Given** rotation or a window resize, **when** it happens, **then** the PTY size doesn't change.
+- [ ] **Given** Split View or Slide Over at a narrow width, **when** the app resizes, **then** it falls back to the iPhone layout without losing the selected pane. (Both layouts read one path. **Pending**: on an iPad.)
+- [ ] **Given** rotation or a window resize, **when** it happens, **then** the PTY size doesn't change. (The phone never sends a size. **Pending**: on an iPad.)
 
 ### MC-27: Bound the output sent to the phone
 
@@ -368,11 +368,11 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 
 **Acceptance criteria**
 
-- [ ] **Given** a mirror, **when** the session prints, **then** output is sent in batches at most every 50 ms.
-- [ ] **Given** more than 1 MB unacknowledged for a session, **when** more output arrives, **then** the Mac stops that session's output and sends a gap, and the phone attaches again and gets a repaint.
-- [ ] **Given** one session flooding output, **when** another session or an agent changes, **then** its events still arrive within a second on the same network.
-- [ ] **Given** a phone in the background with mirrors open, **when** output keeps coming, **then** the Mac's memory for that phone stays bounded and the Mac app stays responsive.
-- [ ] **Given** `yes` running in a pane for a minute, **when** I watch the phone, **then** the app stays responsive and shows the current screen.
+- [x] **Given** a mirror, **when** the session prints, **then** output is sent in batches at most every 50 ms. (`OutputPacer`; `testOutputArrivesInBatchesAtMostEvery50MillisecondsAndAcknowledgedOutputKeepsFlowing` over the real link.)
+- [x] **Given** more than 1 MB unacknowledged for a session, **when** more output arrives, **then** the Mac stops that session's output and sends a gap, and the phone attaches again and gets a repaint. (`link.outputAck` acknowledges; `testAFloodWithoutAcknowledgementsStopsWithOneGapAndOtherEventsStillArrive`: one gap, then silence until the attach. The phone's splicer attaches again on a gap (`MobileTerminalTests`).)
+- [x] **Given** one session flooding output, **when** another session or an agent changes, **then** its events still arrive within a second on the same network. (Loopback: `agent.state` arrives within a second during a 3 MB flood; other events never wait in the pacer.)
+- [ ] **Given** a phone in the background with mirrors open, **when** output keeps coming, **then** the Mac's memory for that phone stays bounded and the Mac app stays responsive. (Held output is bounded by 1 MB per subscription and output fills at most half the write queue (`OutputPacerTests`), and the app disconnects in the background. **Pending**: the Mac app watched during it.)
+- [ ] **Given** `yes` running in a pane for a minute, **when** I watch the phone, **then** the app stays responsive and shows the current screen. (**Pending**: on a phone.)
 
 ---
 

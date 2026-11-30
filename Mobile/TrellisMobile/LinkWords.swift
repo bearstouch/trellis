@@ -34,14 +34,14 @@ enum LinkWords {
         }
     }
 
-    /// A second line: when the Mac was last seen and what to try.
-    static func detail(_ state: LinkSession.State, mac: SavedMac, now: Date = Date()) -> String? {
+    /// A second line: when the Mac was last seen and what to try (MC-15). `onLocalNetwork`: Bonjour finds the Mac here now.
+    static func detail(_ state: LinkSession.State, mac: SavedMac, onLocalNetwork: Bool = false, now: Date = Date()) -> String? {
         switch state {
         case .notPaired, .offline(.refused(.notPaired), _), .offline(.handshake(.notPaired), _):
             return "This Mac no longer allows this device. Remove it here and pair again."
         case .offline(let error, _):
             let seen = lastSeen(mac, now: now)
-            guard let hint = hint(error, mac: mac) else { return seen }
+            guard let hint = hint(error, mac: mac, onLocalNetwork: onLocalNetwork) else { return seen }
             return seen + ". " + hint
         case .idle, .connecting, .connected: return nil
         }
@@ -54,13 +54,30 @@ enum LinkWords {
         return "Last seen " + formatter.localizedString(for: seen, relativeTo: max(now, seen))
     }
 
-    private static func hint(_ error: LinkClientError, mac: SavedMac) -> String? {
+    private static func hint(_ error: LinkClientError, mac: SavedMac, onLocalNetwork: Bool) -> String? {
         switch error {
         case .unreachable, .timedOut, .noAddresses, .closed:
-            mac.hasTailscale ? "Join the same Wi-Fi as your Mac, or turn on Tailscale on this device." : "Join the same Wi-Fi as your Mac."
+            if onLocalNetwork {
+                "Your Mac is on this network but isn't answering. It may be asleep, or Trellis isn't running on it."
+            } else if mac.hasTailscale {
+                "Check that Tailscale is on on this device, or join the same Wi-Fi as your Mac."
+            } else {
+                "Join the same Wi-Fi as your Mac."
+            }
         case .refused(.busy): "Your Mac is busy; trying again shortly."
         case .handshake(.wrongMacKey): "A different device answered at your Mac's address."
         case .refused, .handshake: nil
+        }
+    }
+
+    /// The banner over a Mac's spaces and terminals while it isn't live (MC-15): nil when connected.
+    static func banner(_ entry: AppModel.Entry, now: Date = Date()) -> (title: String, detail: String?)? {
+        switch entry.state {
+        case .connected: return nil
+        case .idle, .connecting: return ("Connecting…", lastSeen(entry.mac, now: now))
+        case .notPaired, .offline(.refused(.notPaired), _), .offline(.handshake(.notPaired), _):
+            return ("No longer paired", detail(entry.state, mac: entry.mac, now: now))
+        case .offline: return ("Mac asleep or offline", detail(entry.state, mac: entry.mac, onLocalNetwork: entry.onLocalNetwork, now: now))
         }
     }
 
