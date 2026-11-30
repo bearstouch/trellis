@@ -45,8 +45,11 @@ public struct AppSettingsView: View {
     private let grants: GrantListModel?
     private let hosts: HostListModel?
     private let updates: UpdateSettingsModel?
-    public init(model: AppWorkspaceModel, grants: GrantListModel? = nil, hosts: HostListModel? = nil, updates: UpdateSettingsModel? = nil) {
-        self.model = model; self.grants = grants; self.hosts = hosts; self.updates = updates
+    private let devices: DevicesModel?
+    public init(
+        model: AppWorkspaceModel, grants: GrantListModel? = nil, hosts: HostListModel? = nil, updates: UpdateSettingsModel? = nil, devices: DevicesModel? = nil
+    ) {
+        self.model = model; self.grants = grants; self.hosts = hosts; self.updates = updates; self.devices = devices
     }
     public var body: some View {
         HStack(spacing: 0) {
@@ -55,7 +58,11 @@ public struct AppSettingsView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(model.themeColor(.mutedForeground))
                     .padding(.horizontal, 12).padding(.top, 24).padding(.bottom, 12)
-                ForEach(SettingsSection.allCases.filter { ($0 != .automation || (grants != nil && hosts != nil)) && ($0 != .updates || updates != nil) }) { section in
+                ForEach(
+                    SettingsSection.allCases.filter {
+                        ($0 != .automation || (grants != nil && hosts != nil)) && ($0 != .updates || updates != nil) && ($0 != .devices || devices != nil)
+                    }
+                ) { section in
                     Button {
                         if selection == .themes { model.cancelThemePreview() }
                         selection = section
@@ -106,6 +113,8 @@ public struct AppSettingsView: View {
                         AgentSettingsView(model: model)
                     case .automation:
                         if let grants, let hosts { AutomationSettingsView(grants: grants, workspace: model, hosts: hosts) }
+                    case .devices:
+                        if let devices { DevicesSettingsView(model: model, devices: devices) }
                     case .remoteControl:
                         RemoteControlSettingsView(model: model, showAutomation: grants != nil && hosts != nil ? { selection = .automation } : nil)
                     case .updates:
@@ -127,7 +136,7 @@ public struct AppSettingsView: View {
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case appearance = "Appearance", sessions = "Sessions", broker = "Session Broker", keyboard = "Keyboard", themes = "Themes", agents = "Agents"
-    case automation = "Automation"
+    case automation = "Automation", devices = "Devices"
     case remoteControl = "Remote Control", updates = "Updates"
     var id: Self { self }
     var title: String {
@@ -139,6 +148,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: L("Themes")
         case .agents: L("Agents")
         case .automation: L("Automation")
+        case .devices: L("Devices")
         case .remoteControl: L("Remote Control")
         case .updates: L("Updates")
         }
@@ -152,6 +162,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: .themes
         case .agents: .agents
         case .automation: .automation
+        case .devices: .remote
         case .remoteControl: .remote
         case .updates: .updates
         }
@@ -172,6 +183,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: L("Browse, preview, and manage your color themes.")
         case .agents: L("The coding agents the Agents view launches, and how they report their state.")
         case .automation: L("Manage access for scripts and agents.")
+        case .devices: L("Pair your iPhone or iPad, and choose where it can reach this Mac.")
         case .remoteControl: L("Let agents connect over the Model Context Protocol (MCP).")
         case .updates: L("Check for new versions of Trellis and install them.")
         }
