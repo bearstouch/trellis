@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Settings → Devices (Mobile connect, phase 1):** pair an iPhone or iPad with a single-use QR code and approve it on the Mac, choosing what it may do and which spaces it sees; see paired devices with when and over which path they were last seen; revoke one at once or change its permissions. **Allow on this network** (Bonjour and direct connections) and **Allow over Tailscale** (reach this Mac from anywhere on your tailnet, with no `tailscale serve` and no server to run) are separate switches, both off by default, on one fixed port (47821). Every connection is end-to-end encrypted with Noise and bound to the paired key. Trellis Mobile, the iOS app, isn't released yet ([Mobile connect](docs/features/mobile-connect.md), MC-7 to MC-10, MC-19, MC-28).
 - **Mirroring a session (automation API):** `session.attachMirror` (`trellis session mirror`) returns a session's size, a repaint of its current screen with colors and up to 256 KB of scrollback, the modes to restore, and the output cursor taken with them, so a client can show exactly what the pane shows without replaying everything. It needs session.output.read and never resizes the session. Groundwork for Trellis Mobile ([Mobile connect](docs/features/mobile-connect.md), MC-6).
 - **`agent.state` says when:** the event now carries `since`, when the run entered its state, the same time `agent.runs` reports (MC-5).
 

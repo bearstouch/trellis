@@ -93,8 +93,8 @@ The channel uses `Noise_XXpsk3` for pairing and `Noise_IK_25519_ChaChaPoly_SHA25
 
 **Acceptance criteria**
 
-- [x] **Given** the Mac's first use of the link, **when** its keys are created, **then** they are stored in the Keychain as this-device-only, and a second launch reuses them. (`LinkIdentityStore` with `LinkKeychainPolicy.mac`, `LinkIdentityTests`, Keychain injected. The app starts calling it with the listener, MC-7. An ad-hoc build keeps the item in the login Keychain: see the page's known limits.)
-- [ ] **Given** the phone's first pairing, **when** its key is created, **then** it is stored as `AfterFirstUnlockThisDeviceOnly` in an access group shared with the notification extension. (Policy done and tested: `LinkKeychainPolicy.phone(accessGroup:)`. **Pending**: the app creates it when it pairs (MC-9), and the access group needs the signed app's entitlement.)
+- [x] **Given** the Mac's first use of the link, **when** its keys are created, **then** they are stored in the Keychain as this-device-only, and a second launch reuses them. (`LinkIdentityStore` with `LinkKeychainPolicy.mac`, `LinkIdentityTests`, Keychain injected. The app calls it once a path is on (MC-7). An ad-hoc build keeps the item in the login Keychain: see the page's known limits.)
+- [ ] **Given** the phone's first pairing, **when** its key is created, **then** it is stored as `AfterFirstUnlockThisDeviceOnly` in an access group shared with the notification extension. (Policy done and tested: `LinkKeychainPolicy.phone(accessGroup:)`. The app now creates it on its first pairing (MC-9). **Pending**: the access group needs the signed app's entitlement.)
 - [x] **Given** a paired device, **when** I inspect `grants.json`, logs and diagnostics exports, **then** they contain public keys at most, and no private key or one-time secret. (`DeviceGrantTests`: the record holds the public key only. A key pair prints as its public key (`LinkChannelTests`). Nothing in the link logs, and Trellis has no diagnostics export.)
 - [x] **Given** a Keychain read that fails or returns nothing, **when** the link starts, **then** it reports the error and doesn't silently create a new identity that would orphan paired devices. (Store level: a failed read, a missing key while peers are paired, and a corrupt item are each reported, and nothing is created or overwritten.)
 - [ ] **Given** the phone is restored from a backup onto a new device, **when** the app opens **(manual)**, **then** the old keys are absent and the Mac must be paired again.
@@ -162,16 +162,16 @@ The `agent` topic and `agent.state` already ship in protocol 2 (`EventsV2.swift`
 
 **Acceptance criteria**
 
-- [ ] **Given** a fresh install, **when** Trellis runs, **then** **Allow on this network** is off, and nothing listens on a local interface and nothing is advertised.
-- [ ] **Given** **Allow on this network** is on, **when** Trellis runs, **then** it listens on its local interfaces on the fixed port (default 47821) and advertises `_trellis-link._tcp` with a short hash of its key and not the key.
-- [ ] **Given** the listener has run once, **when** Trellis restarts, **then** it uses the same port, so saved addresses keep working.
-- [ ] **Given** **Allow on this network** is off and **Allow over Tailscale** is on, **when** a device connects to the Mac's Wi-Fi or Ethernet address on the port, **then** the connection is refused.
-- [ ] **Given** a paired phone on the same network, **when** it opens the Mac, **then** it connects directly, and the app shows **Local**.
-- [ ] **Given** the phone hasn't been granted local network access, **when** it first browses, **then** iOS asks with Trellis's stated reason, and refusing shows how to enable it instead of failing silently.
-- [ ] **Given** **Allow on this network** is turned off, **when** the setting changes, **then** the local listener and advertisement stop and open local connections close, and connections over Tailscale stay open.
-- [ ] **Given** an unpaired device on the network, **when** it connects to the listener, **then** it gets no workspace data and is refused at the handshake.
-- [ ] **Given** many connections or stalled handshakes, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive.
-- [ ] **Given** the port is taken, **when** the listener starts, **then** Settings shows the error and Trellis keeps working.
+- [x] **Given** a fresh install, **when** Trellis runs, **then** **Allow on this network** is off, and nothing listens on a local interface and nothing is advertised. (`LinkPlanTests`, `LinkConnectionTests`: no binding, no advertisement, and the link key isn't even read.)
+- [x] **Given** **Allow on this network** is on, **when** Trellis runs, **then** it listens on its local interfaces on the fixed port (default 47821) and advertises `_trellis-link._tcp` with a short hash of its key and not the key. (One listener per address, never the wildcard. Observed 2026-11-30 with `dns-sd -Z`: the real DNS-SD registration publishes the service with only `kh=<hash>` in its TXT record.)
+- [x] **Given** the listener has run once, **when** Trellis restarts, **then** it uses the same port, so saved addresses keep working. (The port is a saved setting, `MobileLinkSettings`, written with the workspace; `LinkPlanTests`.)
+- [x] **Given** **Allow on this network** is off and **Allow over Tailscale** is on, **when** a device connects to the Mac's Wi-Fi or Ethernet address on the port, **then** the connection is refused. (No listener is bound on a non-Tailscale address then, so the connection is refused by the system; `LinkPlanTests`.)
+- [ ] **Given** a paired phone on the same network, **when** it opens the Mac, **then** it connects directly, and the app shows **Local**. (The session reaches `connected(.local)` against the real listener (`LinkConnectionTests`). **Pending**: seen in the app on a phone.)
+- [ ] **Given** the phone hasn't been granted local network access, **when** it first browses, **then** iOS asks with Trellis's stated reason, and refusing shows how to enable it instead of failing silently. (`NSLocalNetworkUsageDescription` and `NSBonjourServices` are in the built app's Info.plist, and a refused browse shows "Local network access is off" with the Settings path. **Pending**: observed on a device.)
+- [x] **Given** **Allow on this network** is turned off, **when** the setting changes, **then** the local listener and advertisement stop and open local connections close, and connections over Tailscale stay open. (`LinkConnectionTests`: the Tailscale connection is never dropped.)
+- [x] **Given** an unpaired device on the network, **when** it connects to the listener, **then** it gets no workspace data and is refused at the handshake. (It also gets a "not paired" refusal frame, shown by the phone.)
+- [x] **Given** many connections or stalled handshakes, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive. (16 connections, 8 in a handshake, 10 seconds to finish; one thread per connection, off the main thread. `testStalledHandshakesAreBoundedAndTimedOut`.)
+- [ ] **Given** the port is taken, **when** the listener starts, **then** Settings shows the error and Trellis keeps working. (The status says "Not listening: The port is already in use…" and pairing reports it isn't listening (`testAPortInUseIsReportedAndNothingElseBreaks`); the listener is retried every 5 seconds. **Pending**: seen in the running Settings pane.)
 
 ### MC-28: Reach the Mac over Tailscale
 
@@ -181,15 +181,15 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 
 **Acceptance criteria**
 
-- [ ] **Given** a fresh install, **when** Trellis runs, **then** **Allow over Tailscale** is off and nothing listens on a Tailscale address.
-- [ ] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** Trellis runs, **then** it listens on each of the Mac's Tailscale addresses on the fixed port, advertises nothing over Bonjour there, and adds no `tailscale serve` or Funnel entry (the serve configuration is unchanged).
-- [ ] **Given** the Tailscale listener, **when** a connection arrives from an address outside the tailnet ranges, **then** it is closed before the handshake.
-- [ ] **Given** Tailscale isn't installed, is stopped or is signed out, **when** the setting is on, **then** Settings says so (for example "Waiting for Tailscale…") and nothing listens, and when Tailscale starts, the listener comes up without user action (status injected in tests).
-- [ ] **Given** the Mac's Tailscale address changes, **when** Trellis notices, **then** the listener moves to the new address, and connected phones receive the new addresses.
-- [ ] **Given** a device on the tailnet that isn't paired, **when** it connects, **then** it gets no workspace data and is refused at the handshake.
-- [ ] **Given** **Allow over Tailscale** is turned off, **when** the setting changes, **then** the Tailscale listener stops and connections over Tailscale close, and local connections stay open.
-- [ ] **Given** many connections or stalled handshakes over Tailscale, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive.
-- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again.
+- [x] **Given** a fresh install, **when** Trellis runs, **then** **Allow over Tailscale** is off and nothing listens on a Tailscale address. (`LinkPlanTests`; Tailscale isn't even asked while both switches are off, `LinkCoordinatorTests`.)
+- [x] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** Trellis runs, **then** it listens on each of the Mac's Tailscale addresses on the fixed port, advertises nothing over Bonjour there, and adds no `tailscale serve` or Funnel entry (the serve configuration is unchanged). (`LinkPlanTests`, `LinkConnectionTests`; the link never runs `tailscale serve`: it only reads `tailscale status`.)
+- [x] **Given** the Tailscale listener, **when** a connection arrives from an address outside the tailnet ranges, **then** it is closed before the handshake. (`testTheTailscaleListenerClosesPeersOutsideTheTailnetBeforeTheHandshake`: closed with no byte read or written.)
+- [ ] **Given** Tailscale isn't installed, is stopped or is signed out, **when** the setting is on, **then** Settings says so (for example "Waiting for Tailscale…") and nothing listens, and when Tailscale starts, the listener comes up without user action (status injected in tests). (`LinkCoordinatorTests`: the status goes from waiting (stopped, signed out) to listening on the new address with no action. **Pending**: the wording seen in the running Settings pane.)
+- [x] **Given** the Mac's Tailscale address changes, **when** Trellis notices, **then** the listener moves to the new address, and connected phones receive the new addresses. (`LinkPlanTests`, and a `link.addresses` notification in `testConnectedPhonesReceiveNewAddressesWhenTheyChange`.)
+- [x] **Given** a device on the tailnet that isn't paired, **when** it connects, **then** it gets no workspace data and is refused at the handshake. (The same handshake check on every path.)
+- [x] **Given** **Allow over Tailscale** is turned off, **when** the setting changes, **then** the Tailscale listener stops and connections over Tailscale close, and local connections stay open. (`testTurningAPathOffClosesOnlyThatPathsConnections`.)
+- [x] **Given** many connections or stalled handshakes over Tailscale, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive. (The same limits count every path.)
+- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again. (The confirmation is in Settings → Devices. **Pending**: seen in the running app.)
 - [ ] **Given** a real iPhone on mobile data with Tailscale on **(manual)**, **when** I open the Mac, **then** it connects, and the app shows **Tailscale**.
 - [ ] **Given** a tailnet access policy that blocks the phone from the Mac's port **(manual)**, **when** the phone connects, **then** it reports the Mac as unreachable with the Tailscale hint (MC-15), and nothing crashes.
 
@@ -201,21 +201,21 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 
 **Acceptance criteria**
 
-- [ ] **Given** **Allow on this network** and **Allow over Tailscale** are both off, **when** I choose **Pair iPhone or iPad…**, **then** Trellis says pairing needs one, offers to turn on either, and shows no code until one is on.
-- [ ] **Given** **Settings → Devices**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes.
-- [ ] **Given** **Allow on this network** is on, **when** the code is made, **then** it holds the Mac's local addresses in `lan`.
-- [ ] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** the code is made, **then** it holds the Mac's MagicDNS name and Tailscale addresses in `ts`.
-- [ ] **Given** a path that is off, **when** the code is made, **then** it holds no address for that path.
-- [ ] **Given** only **Allow over Tailscale** is on and Tailscale is stopped, **when** I choose **Pair iPhone or iPad…**, **then** no code is shown, and Trellis says Tailscale isn't running.
-- [ ] **Given** a pairing URI with neither `lan` nor `ts`, or with a malformed `ts`, **when** it is parsed, **then** it is refused (`TrellisLinkTests`).
-- [ ] **Given** a valid handshake, **when** it completes, **then** the Mac asks **Allow "<device name>" to connect?** with the permissions, their defaults and the space scope.
-- [ ] **Given** the sheet, **when** I look at Read workspace, **then** it is on and can't be turned off; View output, Answer agents, Type into sessions and Notifications are on; and Start and restart and Close are off by default.
-- [ ] **Given** the sheet, **when** I choose **Allow**, **then** a grant is created with exactly the chosen permissions and scope.
-- [ ] **Given** the sheet, **when** I choose **Cancel** or close Settings, **then** no grant exists and the phone says it was declined.
-- [ ] **Given** a code past five minutes or already used, **when** a phone presents it, **then** the handshake fails, no sheet appears, and no grant exists.
-- [ ] **Given** a wrong secret, **when** a phone attempts pairing, **then** the handshake fails with no sheet, and repeated attempts are rate-limited.
-- [ ] **Given** a device name holding control characters or an extreme length, **when** the sheet shows it, **then** it is shown safely and truncated.
-- [ ] **Given** pairing is cancelled or fails at any step, **when** I check `grants.json`, **then** nothing has changed.
+- [ ] **Given** **Allow on this network** and **Allow over Tailscale** are both off, **when** I choose **Pair iPhone or iPad…**, **then** Trellis says pairing needs one, offers to turn on either, and shows no code until one is on. (No code without a path (`testNoCodeUntilAPathIsOn`); the sheet offers both switches. **Pending**: seen in the running app.)
+- [ ] **Given** **Settings → Devices**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes. (The code expires after 300 seconds (`LinkPairingTests`); the sheet draws it with Core Image and counts down. **Pending**: seen in the running app.)
+- [x] **Given** **Allow on this network** is on, **when** the code is made, **then** it holds the Mac's local addresses in `lan`. (`LinkPairingTests`.)
+- [x] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** the code is made, **then** it holds the Mac's MagicDNS name and Tailscale addresses in `ts`. (`LinkPairingTests`.)
+- [x] **Given** a path that is off, **when** the code is made, **then** it holds no address for that path. (`LinkPairingTests`.)
+- [ ] **Given** only **Allow over Tailscale** is on and Tailscale is stopped, **when** I choose **Pair iPhone or iPad…**, **then** no code is shown, and Trellis says Tailscale isn't running. (`startPairing` fails with `tailscaleNotRunning(.stopped)`, which the sheet words as "Tailscale isn't running". **Pending**: seen in the running app.)
+- [x] **Given** a pairing URI with neither `lan` nor `ts`, or with a malformed `ts`, **when** it is parsed, **then** it is refused (`TrellisLinkTests`). (`PairingCodeTailscaleTests`.)
+- [ ] **Given** a valid handshake, **when** it completes, **then** the Mac asks **Allow "<device name>" to connect?** with the permissions, their defaults and the space scope. (The request reaches the app with the device's name, platform and key hash (`LinkPairingTests`). **Pending**: the sheet seen in the running app.)
+- [ ] **Given** the sheet, **when** I look at Read workspace, **then** it is on and can't be turned off; View output, Answer agents, Type into sessions and Notifications are on; and Start and restart and Close are off by default. (The sheet starts from `DevicePermissions.defaults` with Notifications on. **Pending**: seen in the running app.)
+- [x] **Given** the sheet, **when** I choose **Allow**, **then** a grant is created with exactly the chosen permissions and scope. (`testAllowCreatesExactlyTheChosenGrantAndThePhoneSavesTheMac`.)
+- [x] **Given** the sheet, **when** I choose **Cancel** or close Settings, **then** no grant exists and the phone says it was declined. (`testDeclineLeavesNoGrantAndThePhoneSaysDeclined`, `testClosingSettingsDeclinesTheWaitingRequest`; closing the Settings window retires the code.)
+- [x] **Given** a code past five minutes or already used, **when** a phone presents it, **then** the handshake fails, no sheet appears, and no grant exists. (`testAnExpiredCodeFailsWithoutASheet`, `testACodeWorksOnce`.)
+- [x] **Given** a wrong secret, **when** a phone attempts pairing, **then** the handshake fails with no sheet, and repeated attempts are rate-limited. (5 failures a minute, then busy until the minute passes.)
+- [x] **Given** a device name holding control characters or an extreme length, **when** the sheet shows it, **then** it is shown safely and truncated. (The request's name is already made safe (`testAHostileDeviceNameIsShownSafelyAndTruncated`).)
+- [x] **Given** pairing is cancelled or fails at any step, **when** I check `grants.json`, **then** nothing has changed. (Every ending but Allow leaves the grant store without a device, `LinkPairingTests`; a late Allow after the phone left grants nothing.)
 
 ### MC-9: Scan the code on the phone
 
@@ -223,17 +223,17 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 
 **Acceptance criteria**
 
-- [ ] **Given** the **Macs** screen, **when** I tap **Add Mac**, **then** the camera opens with instructions, after iOS asks for camera access with Trellis's reason.
-- [ ] **Given** camera access is refused, **when** the scanner opens, **then** it explains how to enable it.
-- [ ] **Given** a valid code, **when** it is scanned, **then** the phone connects over any address in it and shows that it is waiting for approval on the Mac.
+- [ ] **Given** the **Macs** screen, **when** I tap **Add Mac**, **then** the camera opens with instructions, after iOS asks for camera access with Trellis's reason. (Built: AVFoundation scanner with instructions and `NSCameraUsageDescription`. **Pending**: a device with a camera.)
+- [ ] **Given** camera access is refused, **when** the scanner opens, **then** it explains how to enable it. (**Pending**: observed on a device.)
+- [ ] **Given** a valid code, **when** it is scanned, **then** the phone connects over any address in it and shows that it is waiting for approval on the Mac. (`PhonePairing` races every address and calls back once the Mac has the request (`LinkPairingTests`). **Pending**: seen in the app.)
 - [ ] **Given** a code with only `ts` and a phone on mobile data with Tailscale on, **when** it is scanned, **then** pairing completes the same way.
-- [ ] **Given** no address in the code answers (for example Tailscale is off on the phone), **when** it is scanned, **then** the phone says it can't reach the Mac and suggests joining the same Wi-Fi or turning on Tailscale, and nothing is saved.
-- [ ] **Given** a QR code that isn't `trellis-pair:v1`, is malformed, or has an unknown version, **when** it is scanned, **then** the phone says why and connects nowhere.
-- [ ] **Given** the Mac approves, **when** the answer arrives, **then** the Mac is saved and the phone moves to its workspace without any further scan.
-- [ ] **Given** the Mac declines, the code expired or the handshake fails, **when** that happens, **then** the phone says which, and no record is saved.
-- [ ] **Given** a saved Mac, **when** the app is relaunched, **then** it reconnects by key over any saved address, with no code or token.
-- [ ] **Given** the Mac's local or Tailscale addresses changed since pairing, **when** the phone next connects, **then** it replaces its saved addresses with the ones the Mac sends.
-- [ ] **Given** **Cancel** while waiting, **when** I tap it, **then** the connection closes and nothing is saved on either device.
+- [ ] **Given** no address in the code answers (for example Tailscale is off on the phone), **when** it is scanned, **then** the phone says it can't reach the Mac and suggests joining the same Wi-Fi or turning on Tailscale, and nothing is saved. (`unreachable`, `testAPhoneThatCantReachAnyAddressSavesNothing`. **Pending**: the wording seen in the app.)
+- [ ] **Given** a QR code that isn't `trellis-pair:v1`, is malformed, or has an unknown version, **when** it is scanned, **then** the phone says why and connects nowhere. (Parse errors tested in `PairingCodeTests`; each has words in the app. **Pending**: seen in the app.)
+- [ ] **Given** the Mac approves, **when** the answer arrives, **then** the Mac is saved and the phone moves to its workspace without any further scan. (The phone gets the saved Mac with the welcome's addresses (`LinkPairingTests`). **Pending**: seen in the app; the workspace screen is MC-11.)
+- [ ] **Given** the Mac declines, the code expired or the handshake fails, **when** that happens, **then** the phone says which, and no record is saved. (Each is its own `PhonePairingError` (`LinkPairingTests`). **Pending**: seen in the app.)
+- [ ] **Given** a saved Mac, **when** the app is relaunched, **then** it reconnects by key over any saved address, with no code or token. (`LinkSession` with the saved key (`LinkConnectionTests`). **Pending**: an app relaunch observed.)
+- [x] **Given** the Mac's local or Tailscale addresses changed since pairing, **when** the phone next connects, **then** it replaces its saved addresses with the ones the Mac sends. (Every welcome replaces them (`SavedMacStoreTests`, `LinkConnectionTests`), and the app saves the record.)
+- [x] **Given** **Cancel** while waiting, **when** I tap it, **then** the connection closes and nothing is saved on either device. (`testCancelOnThePhoneWhileWaitingEndsTheRequestWithNothingSaved`: the Mac's sheet closes and a late Allow grants nothing; the app cancels the pairing task.)
 
 ### MC-19: Choose the path and recover
 
@@ -243,15 +243,15 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 
 **Acceptance criteria**
 
-- [ ] **Given** the local path and Tailscale are both reachable, **when** the phone connects, **then** it tries both at once, uses the first handshake that completes, prefers **Local**, and shows the current path.
-- [ ] **Given** the phone is on Tailscale, **when** the local path becomes reachable (I get home), **then** it opens the local connection, subscribes again with `afterSequence`, closes the Tailscale connection, and no event is delivered twice or lost.
-- [ ] **Given** a local connection, **when** Wi-Fi drops, **then** it reconnects over Tailscale, if the Mac was paired with a Tailscale address, with backoff.
-- [ ] **Given** a reconnect, **when** the events are still in the ring, **then** they resume from the last sequence.
-- [ ] **Given** an `events.gap`, **when** it arrives, **then** the phone takes a fresh snapshot.
-- [ ] **Given** the Mac restarted, **when** the phone reconnects, **then** it detects the new instance and takes a fresh snapshot.
-- [ ] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice.
-- [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac.
-- [ ] **Given** the app goes to the background and returns, **when** it is foregrounded, **then** it reconnects and refreshes without user action.
+- [ ] **Given** the local path and Tailscale are both reachable, **when** the phone connects, **then** it tries both at once, uses the first handshake that completes, prefers **Local**, and shows the current path. (`testBothPathsReachablePrefersLocal`. **Pending**: the path seen in the app.)
+- [x] **Given** the phone is on Tailscale, **when** the local path becomes reachable (I get home), **then** it opens the local connection, subscribes again with `afterSequence`, closes the Tailscale connection, and no event is delivered twice or lost. (`testOnTailscaleItMovesToTheLocalPathWhenItAppears`.)
+- [x] **Given** a local connection, **when** Wi-Fi drops, **then** it reconnects over Tailscale, if the Mac was paired with a Tailscale address, with backoff. (`testWhenWiFiDropsItReconnectsOverTailscale`.)
+- [x] **Given** a reconnect, **when** the events are still in the ring, **then** they resume from the last sequence. (`testAfterALostConnectionItReconnectsAndResumesFromTheLastSequence`.)
+- [x] **Given** an `events.gap`, **when** it arrives, **then** the phone takes a fresh snapshot. (`testAGapAsksForAFreshSnapshot`: the session asks the app for one; the snapshot itself is MC-11.)
+- [x] **Given** the Mac restarted, **when** the phone reconnects, **then** it detects the new instance and takes a fresh snapshot. (`testARestartedMacAsksForAFreshSnapshot`.)
+- [ ] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice. (`LinkSession.callIdempotent` resends once with the same key. **Pending**: a test that loses the connection mid-call; typing arrives with MC-13.)
+- [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac. (The session reports `.reconnected`. **Pending**: terminals, MC-12.)
+- [ ] **Given** the app goes to the background and returns, **when** it is foregrounded, **then** it reconnects and refreshes without user action. (The app stops sessions in the background and starts them in the foreground. **Pending**: observed on a device.)
 - [ ] **Given** a real phone with a terminal open and Tailscale on **(manual)**, **when** I walk out of Wi-Fi range, **then** it moves to **Tailscale** and the terminal still matches the Mac.
 
 ### MC-10: Manage and revoke devices
@@ -260,13 +260,13 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 
 **Acceptance criteria**
 
-- [ ] **Given** paired devices, **when** I open **Settings → Devices**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**).
-- [ ] **Given** a connected device, **when** I choose **Revoke**, **then** its connections and subscriptions close within a second.
-- [ ] **Given** a revoked device, **when** it tries to connect, **then** it is refused, and the phone says it's no longer paired.
-- [ ] **Given** a revoked device, **when** one of its agents changes state, **then** no push is sent.
-- [ ] **Given** a revoked device with a request in flight, **when** the revoke lands, **then** the request doesn't take effect afterwards.
-- [ ] **Given** **Remove** on the phone, **when** I confirm, **then** that Mac's keys and records are deleted on the phone.
-- [ ] **Given** a device's permissions are edited, **when** I save, **then** the new limits apply to its open connection without re-pairing.
+- [ ] **Given** paired devices, **when** I open **Settings → Devices**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**). (Built, with revocation reasons ("not seen for 90 days"). **Pending**: seen in the running app.)
+- [x] **Given** a connected device, **when** I choose **Revoke**, **then** its connections and subscriptions close within a second. (`testRevokeClosesTheConnectionWithinASecondAndTheNextConnectionIsRefused`, with the app's revocation observer's steps.)
+- [ ] **Given** a revoked device, **when** it tries to connect, **then** it is refused, and the phone says it's no longer paired. (The session ends in `notPaired` and stops retrying until the app comes back to the foreground, since the refusal is unauthenticated; the app shows "No longer paired". **Pending**: seen in the app.)
+- [ ] **Given** a revoked device, **when** one of its agents changes state, **then** no push is sent. (**Pending**: pushes arrive in phase 2, MC-21.)
+- [x] **Given** a revoked device with a request in flight, **when** the revoke lands, **then** the request doesn't take effect afterwards. (`testARequestAfterRevocationDoesNotRun`: the live grant check answers `AUTH_REQUIRED`.)
+- [ ] **Given** **Remove** on the phone, **when** I confirm, **then** that Mac's keys and records are deleted on the phone. (`SavedMacStoreTests`; the app deletes the phone's key with the last Mac. **Pending**: observed on a device.)
+- [x] **Given** a device's permissions are edited, **when** I save, **then** the new limits apply to its open connection without re-pairing. (`testEditedPermissionsApplyToTheOpenConnectionWithoutPairingAgain`: a narrowing closes the connection and the phone signs in again; a widening applies at once.)
 
 ---
 

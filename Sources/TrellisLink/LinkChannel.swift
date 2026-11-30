@@ -26,6 +26,36 @@ public enum LinkChannelError: Error, Equatable, Sendable {
     case unexpectedData
     /// A handshake payload over its limit.
     case payloadTooLarge
+    /// The Mac declined before answering the handshake, saying why (`LinkRefusal`).
+    case refused(LinkRefusal)
+}
+
+/// Why a Mac turned a connection away before its handshake answer (MC-8, MC-10). It is sent in the clear, as a two-byte
+/// frame (`0xFF`, reason) that no Noise message can be (each carries at least a 32-byte key and a 16-byte tag), so the
+/// phone can say what happened. It is unauthenticated: the phone only shows it, and never acts on it beyond that (a
+/// "not paired" refusal never deletes the saved Mac).
+public enum LinkRefusal: UInt8, Codable, Equatable, Sendable {
+    /// The device key has no active grant (never paired, or revoked).
+    case notPaired = 1
+    /// The pairing code on show expired.
+    case codeExpired = 2
+    /// The pairing code was already used.
+    case codeUsed = 3
+    /// Too many connections or attempts; try again later.
+    case busy = 4
+    /// No pairing code is on show.
+    case noPairing = 5
+
+    static let marker: UInt8 = 0xFF
+
+    /// The framed bytes the Mac writes before closing.
+    public var frame: Data { Data([0x00, 0x02, Self.marker, rawValue]) }
+
+    /// The refusal a frame body carries, if it is one.
+    static func parse(_ body: Data) -> LinkRefusal? {
+        guard body.count == 2, body.first == marker else { return nil }
+        return LinkRefusal(rawValue: body[body.startIndex + 1])
+    }
 }
 
 /// An established Noise transport (FR-MC02). Each direction rotates its key with Noise's `Rekey()` after
@@ -215,6 +245,7 @@ public struct LinkInitiator: Sendable {
         var bodies: [Data]
         do { bodies = try frames.append(bytes) } catch { throw .frame(error) }
         guard !bodies.isEmpty else { return .needMore }
+        if let refusal = LinkRefusal.parse(bodies[0]) { throw .refused(refusal) }
         // The Mac's handshake message is one frame; anything after it is already transport data.
         let macPayload = try read(bodies.removeFirst())
         // Pairing: the Mac's key arrives in its message; the phone stops here, before sending its own key and hello.

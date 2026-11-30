@@ -1,33 +1,148 @@
 import SwiftUI
 import TrellisLink
 
-/// The first screen: paired Macs (docs/features/mobile-connect.md, "What the app shows"). Pairing arrives with MC-9, so
-/// for now the list is always empty. The first release pairs one Mac; the list leaves room for more (MC-26).
+/// The first screen: paired Macs (docs/features/mobile-connect.md, "What the app shows"), each with whether it's reachable
+/// and over which path, in words. The first release pairs one Mac; the list leaves room for more (MC-26).
 struct MacsView: View {
-    /// Saved Macs come from the Keychain in MC-3 and MC-9.
-    @State private var macs: [LinkAddress] = []
+    @Environment(AppModel.self) private var model
+    @State private var path: [String] = []
+    @State private var adding = false
+    /// The Mac just paired, opened once the Add Mac sheet is gone (MC-9: no further scan).
+    @State private var paired: String?
+    @State private var removing: AppModel.Entry?
+    @State private var failure: String?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
-                if macs.isEmpty {
+                if model.entries.isEmpty && model.keychainProblem == nil && !model.localNetworkDenied {
                     ContentUnavailableView {
                         Label("No Macs", systemImage: "laptopcomputer")
                     } description: {
                         Text("Pair this device with Trellis on your Mac to follow your spaces and agents here.")
+                    } actions: {
+                        Button("Add Mac") { adding = true }.buttonStyle(.borderedProminent)
                     }
                 } else {
-                    List(macs, id: \.self) { Text($0.description) }
+                    list
                 }
             }
             .navigationTitle("Macs")
+            .navigationDestination(for: String.self) { MacDetailView(id: $0) }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        adding = true
+                    } label: {
+                        Label("Add Mac", systemImage: "plus")
+                    }
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 Text("Link protocol \(LinkProtocol.version)")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                     .accessibilityLabel("Trellis link protocol version \(LinkProtocol.version)")
             }
         }
+        .sheet(
+            isPresented: $adding,
+            onDismiss: {
+                if let paired { path = [paired] }
+                paired = nil
+            }
+        ) {
+            AddMacView { id in
+                paired = id
+                adding = false
+            }
+        }
+        .removeConfirmation(for: $removing, isLast: model.entries.count == 1) { entry in failure = model.remove(entry.id) }
+        .alert("Couldn't remove the Mac", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private var list: some View {
+        List {
+            if let problem = model.keychainProblem {
+                Section { Label(problem, systemImage: "exclamationmark.triangle") }
+            }
+            if model.localNetworkDenied { Section { LocalNetworkNotice() } }
+            Section {
+                ForEach(model.entries) { entry in
+                    NavigationLink(value: entry.id) { MacRow(entry: entry) }
+                        .swipeActions { Button("Remove", role: .destructive) { removing = entry } }
+                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = entry } }
+                        .accessibilityAction(named: "Remove") { removing = entry }
+                }
+            }
+        }
     }
 }
 
-#Preview { MacsView() }
+struct MacRow: View {
+    let entry: AppModel.Entry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: LinkWords.symbol(entry.state))
+                .font(.title3).frame(width: 28).foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LinkWords.name(entry.mac)).font(.headline)
+                Text(LinkWords.state(entry.state)).font(.subheadline)
+                if let detail = LinkWords.detail(entry.state, mac: entry.mac) {
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// MC-7: a refused local network permission is said, with where to turn it on.
+struct LocalNetworkNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Local network access is off", systemImage: "wifi.exclamationmark").font(.headline)
+            Text("Trellis can't find or reach your Mac on this network. Turn it on in Settings → Privacy & Security → Local Network → Trellis.")
+                .font(.subheadline)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// **Remove** asks first and says what is deleted (MC-10).
+    func removeConfirmation(for entry: Binding<AppModel.Entry?>, isLast: Bool, remove: @escaping (AppModel.Entry) -> Void) -> some View {
+        confirmationDialog(
+            entry.wrappedValue.map { "Remove \(LinkWords.name($0.mac))?" } ?? "Remove Mac?",
+            isPresented: Binding(get: { entry.wrappedValue != nil }, set: { if !$0 { entry.wrappedValue = nil } }),
+            titleVisibility: .visible, presenting: entry.wrappedValue
+        ) { target in
+            Button("Remove", role: .destructive) { remove(target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                isLast
+                    ? "This deletes the Mac's record and this device's link key. To use the Mac again, pair it again. The Mac lists this device until you revoke it in Settings → Devices."
+                    : "This deletes the Mac's record on this device. To use the Mac again, pair it again. The Mac lists this device until you revoke it in Settings → Devices.")
+        }
+    }
+}
+
+#Preview {
+    let keychain = MemoryLinkKeychain()
+    let mac = SavedMac(
+        publicKey: Data(repeating: 7, count: 32), name: "Studio Mac", localAddresses: [LinkAddress("192.168.1.20:47821")!], tailscaleAddresses: [],
+        pairedAt: Date(), lastSeenAt: Date().addingTimeInterval(-3_600))
+    try? SavedMacStore(keychain: keychain).save(mac)
+    _ = try? LinkIdentityStore(keychain: keychain).loadOrCreate(hasPairedPeers: false)
+    return MacsView().environment(AppModel(keychain: keychain, monitorNetwork: false))
+}

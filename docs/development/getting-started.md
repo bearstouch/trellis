@@ -104,6 +104,7 @@ Sources/
   TrellisRelease/    release manifest, CLI link planner, uninstall allow-list
   TrellisCLI/        `trellis` CLI logic (TrellisCLIMain is the executable)
   TrellisLink/       mobile connect link protocol, portable (macOS and iOS), shared with Trellis Mobile
+  TrellisLinkServer/ the Mac's end of mobile connect: listeners, pairing, Bonjour, device sessions
 Mobile/              Trellis Mobile (iOS): xcodegen spec, app, and its SwiftTerm module; build with scripts/build-ios.sh
 Tests/               one XCTest target per module
 ThirdParty/SwiftTerm vendored SwiftTerm 1.20.0 plus recorded patches

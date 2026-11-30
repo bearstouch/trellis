@@ -74,7 +74,7 @@ final class PairingCodeTests: XCTestCase {
     }
 
     func testEncodingRefusesCodesItCouldNotReadBack() {
-        XCTAssertThrowsError(try code(addresses: []).uri()) { XCTAssertEqual($0 as? PairingCodeError, .missing("lan")) }
+        XCTAssertThrowsError(try code(addresses: []).uri()) { XCTAssertEqual($0 as? PairingCodeError, .noAddress) }
         let many = (1...9).map { "10.0.0.\($0):52100" }
         XCTAssertThrowsError(try code(addresses: many).uri()) { XCTAssertEqual($0 as? PairingCodeError, .invalid("lan")) }
     }

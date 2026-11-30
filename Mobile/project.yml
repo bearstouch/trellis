@@ -24,6 +24,14 @@ targets:
     type: application
     platform: iOS
     sources: [TrellisMobile]
+    # Array keys can't be INFOPLIST_KEY_ settings: xcodegen writes this plist, and Xcode merges it with the generated keys.
+    info:
+      path: TrellisMobile-Info.plist
+      properties:
+        NSBonjourServices: [_trellis-link._tcp]
+        # xcodegen's defaults would otherwise pin 1.0 over the build settings; the pairing hello sends this version.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     dependencies:
       - package: Trellis
         product: TrellisLink
@@ -35,6 +43,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Trellis
+        INFOPLIST_KEY_NSCameraUsageDescription: Trellis scans the pairing code your Mac shows.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Trellis connects to Trellis on your Mac over your local network.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"

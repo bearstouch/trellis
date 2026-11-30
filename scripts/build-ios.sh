@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds Trellis Mobile (Mobile/, MC-1) for the iOS Simulator, unsigned. Generates Mobile/TrellisMobile.xcodeproj from
-# Mobile/project.yml with xcodegen (`brew install xcodegen`), then fails on any warning in Trellis's own sources
+# Builds Trellis Mobile (Mobile/, MC-1) for the iOS Simulator, signed ad hoc (no team): an unsigned build has no
+# application identifier, so the Keychain refuses it (errSecMissingEntitlement) and the app can't keep its link key.
+# Generates Mobile/TrellisMobile.xcodeproj from Mobile/project.yml with xcodegen (`brew install xcodegen`), then fails on any warning in Trellis's own sources
 # (Mobile/ and Sources/TrellisLink); the vendored SwiftTerm keeps its upstream iOS warnings (ThirdParty/SwiftTerm/PATCHES.md).
 # Usage: scripts/build-ios.sh [--configuration Debug|Release]
 set -euo pipefail
@@ -17,7 +18,7 @@ mkdir -p "$root/.build/ios"
 set +e
 xcodebuild -project "$root/Mobile/TrellisMobile.xcodeproj" -scheme TrellisMobile -configuration "$configuration" \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$root/.build/ios/DerivedData" \
-  CODE_SIGNING_ALLOWED=NO build >"$log" 2>&1
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build >"$log" 2>&1
 status=$?
 set -e
 grep -E "error:" "$log" | sort -u || true
