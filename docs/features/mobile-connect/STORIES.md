@@ -1,0 +1,496 @@
+# Mobile connect: stories
+
+Implementation stories for [Mobile connect](../mobile-connect.md). That page is the behavior contract and wins over this file. If a story and the page disagree, fix the page first (`docs/development/workflow.md`), then the story.
+
+Epics follow the page's [release phases](../mobile-connect.md#release-phases): phase 1 (epics 1 to 3) is usable on its own, on the same network or over a VPN. Points are first estimates of complexity (Fibonacci), not commitments. Tick a box only after observing the behavior. Items marked **(manual)** stay **pending** until someone has checked them on real hardware.
+
+## Overview
+
+| Story | Title | Requirements | Depends on | Points |
+| --- | --- | --- | --- | --- |
+| **Epic 1** | **Foundations** (phase 1) | | | |
+| MC-1 | Shared link code and an iOS app project | Enabler | None | 5 |
+| MC-2 | End-to-end encrypted channel | FR-MC02 | MC-1 | 8 |
+| MC-3 | Device keys stay on the device | FR-MC03 | MC-1 | 3 |
+| MC-4 | Paired devices as automation grants | FR-MC04 | MC-2 | 8 |
+| MC-5 | Check agent events for the phone | FR-MC10 | None | 1 |
+| MC-6 | Mirror attach API with a repaint | FR-MC11 | None | 8 |
+| **Epic 2** | **Pairing on the same network** (phase 1) | | | |
+| MC-7 | Reach the Mac on the same network | FR-MC06 | MC-2, MC-4 | 5 |
+| MC-8 | Start and approve pairing on the Mac | FR-MC01 | MC-4, MC-7 | 5 |
+| MC-9 | Scan the code on the phone | FR-MC01, FR-MC03 | MC-3, MC-8 | 5 |
+| MC-10 | Manage and revoke devices | FR-MC05 | MC-8 | 3 |
+| **Epic 3** | **Follow and answer** (phase 1) | | | |
+| MC-11 | See spaces, tabs, panes and agent state | FR-MC09 | MC-5, MC-9 | 5 |
+| MC-12 | Open a tab or pane as a live terminal | FR-MC11 | MC-6, MC-11 | 8 |
+| MC-13 | Type into a terminal | App behavior | MC-12 | 3 |
+| MC-14 | Answer an agent from the terminal | FR-MC12 | MC-12 | 3 |
+| MC-15 | Know when the Mac can't be reached | FR-MC15 | MC-11 | 3 |
+| MC-16 | Use Trellis Mobile on iPad | App behavior | MC-12, MC-14 | 5 |
+| MC-27 | Bound the output sent to the phone | FR-MC17 | MC-6, MC-12 | 5 |
+| **Epic 4** | **Reach the Mac from anywhere** (phase 2) | | | |
+| MC-17 | A relay that can't read traffic | FR-MC16 | MC-2 | 8 |
+| MC-18 | Connect the Mac to the relay | FR-MC07 | MC-17 | 5 |
+| MC-19 | Choose the best path and recover | FR-MC08 | MC-18 | 8 |
+| **Epic 5** | **Notifications** (phase 3) | | | |
+| MC-20 | Register a device for pushes | FR-MC13 | MC-17, MC-9 | 3 |
+| MC-21 | Push when an agent needs you | FR-MC13 | MC-5, MC-20 | 5 |
+| MC-22 | Show the decrypted notification | FR-MC13 | MC-21 | 3 |
+| MC-23 | Act from a notification | FR-MC14 | MC-22, MC-14 | 5 |
+| **Epic 6** | **After the first release** | | | |
+| MC-24 | Keep the Mac awake while agents run | FR-MC15 | None | 2 |
+| MC-25 | Live Activity for a working agent | Known limits | MC-21 | 5 |
+| MC-26 | Several Macs on one phone | Known limits | MC-19 | 5 |
+
+## Definition of done (every story)
+
+- [ ] The contract page and the API docs are updated first or alongside the code, including `docs/api/methods.md` for a new method or parameter and the error table in `docs/api/index.md` for any new error code.
+- [ ] Tests assert observable behavior and failure safety, with time, network, Keychain and transports injected.
+- [ ] `swift format`, `swift format lint --strict`, `swift build` and `swift test` are clean. New iOS and relay code passes its own build and tests.
+- [ ] An independent review agent has checked the change.
+- [ ] Terminal output, typed input and prompts are never logged.
+- [ ] New views have VoiceOver labels, and state is never shown by color alone.
+- [ ] What was verified and what remains pending is recorded, and `docs/overview/status.md`, `README.md` and `CHANGELOG.md` are updated where this applies.
+
+---
+
+## Epic 1: Foundations
+
+### MC-1: Shared link code and an iOS app project
+
+**Definition.** As a Trellis developer, I want a portable library for the link protocol and an iOS app project that builds against it, so that the Mac and the phone share one implementation of the protocol.
+
+The link code (pairing URI, framing, message models, channel crypto) lives in a new portable target that must compile for macOS and iOS without pulling in `TrellisCore`'s resources or the askpass helper. SwiftTerm is vendored with macOS as its only platform, so enabling iOS is an engine change that needs recording.
+
+**Acceptance criteria**
+
+- [ ] **Given** a clean checkout, **when** I run `swift build` and `swift test`, **then** both pass without warnings and the new library's tests run.
+- [ ] **Given** the iOS app project, **when** I build it for an iOS 17 simulator, **then** it builds against the shared library and the vendored SwiftTerm, and launches to an empty **Macs** screen.
+- [ ] **Given** the shared library, **when** I inspect its dependencies, **then** it imports neither AppKit nor `TrellisCore`.
+- [ ] **Given** SwiftTerm now declares iOS, **when** I read `ThirdParty/SwiftTerm/PATCHES.md`, **then** the change is recorded, and SwiftTerm is still imported only by `TrellisTerminal` on the Mac and by the app's terminal view module on iOS.
+- [ ] **Given** Linux, **when** I run `scripts/test-linux.sh`, **then** the broker-only build still passes (the new targets don't break the Linux manifest).
+
+### MC-2: End-to-end encrypted channel
+
+**Definition.** As a Trellis user, I want everything between my phone and my Mac encrypted and authenticated end to end, so that no network, relay or look-alike Mac can read or change my sessions.
+
+The channel uses `Noise_XXpsk3` for pairing and `Noise_IK_25519_ChaChaPoly_SHA256` for reconnecting, over any byte stream, so the direct path and the relay behave the same.
+
+**Acceptance criteria**
+
+- [ ] **Given** the Noise implementation, **when** the published test vectors for both patterns run, **then** every vector passes.
+- [ ] **Given** a paired phone and Mac over an in-memory stream, **when** they handshake, **then** both hold matching session keys and can exchange frames both ways.
+- [ ] **Given** an open session, **when** a frame is modified, replayed or reordered, **then** the connection closes and no method runs for that frame.
+- [ ] **Given** a peer whose static key isn't paired, **when** it attempts the reconnect handshake, **then** it is refused before any method runs.
+- [ ] **Given** a server presenting a key other than the pinned Mac key, **when** the phone handshakes, **then** the phone aborts and sends no application data.
+- [ ] **Given** an open session, **when** 2^20 messages have been sent or an hour has passed, **then** keys rotate without closing the connection or losing frames.
+- [ ] **Given** a frame over the size limit, or a malformed or truncated handshake, **when** it is received, **then** the connection closes without crashing and without allocating the declared size.
+
+### MC-3: Device keys stay on the device
+
+**Definition.** As a Trellis user, I want my pairing keys kept only on my devices, so that a backup, a log or a stolen file can't be used to impersonate them.
+
+**Acceptance criteria**
+
+- [ ] **Given** the Mac's first use of the link, **when** its keys are created, **then** they are stored in the Keychain as this-device-only, and a second launch reuses them.
+- [ ] **Given** the phone's first pairing, **when** its key is created, **then** it is stored as `AfterFirstUnlockThisDeviceOnly` in an access group shared with the notification extension.
+- [ ] **Given** a paired device, **when** I inspect `grants.json`, logs and diagnostics exports, **then** they contain public keys at most, and no private key or one-time secret.
+- [ ] **Given** a Keychain read that fails or returns nothing, **when** the link starts, **then** it reports the error and doesn't silently create a new identity that would orphan paired devices.
+- [ ] **Given** the phone is restored from a backup onto a new device, **when** the app opens **(manual)**, **then** the old keys are absent and the Mac must be paired again.
+
+### MC-4: Paired devices as automation grants
+
+**Definition.** As a Trellis user, I want a paired device limited by the same capabilities and space scopes as automation, so that a phone can do only what I allowed and there is one authorization path to trust.
+
+Today an `AutomationGrant` requires a `tokenHash` and an `expiresAt`. This story gives a grant a principal that is either a token or a device key, which changes the `grants.json` schema.
+
+**Acceptance criteria**
+
+- [ ] **Given** a device grant, **when** it is saved, **then** `grants.json` (0600) holds the device's public key and no token.
+- [ ] **Given** the Allow sheet's permissions, **when** a grant is created, **then** it holds exactly the protocol 2 capabilities from the page's table (`workspace.read`, `session.output.read`, `agent.respond`, `session.input`, `session.start` with `agent.control`, `session.close`), and **Notifications** is stored as a device setting, not a capability.
+- [ ] **Given** an authenticated device, **when** it calls a method without the needed capability, **then** the call is refused with `PERMISSION_DENIED`, as for automation.
+- [ ] **Given** a device with `agent.respond` but not `session.input`, **when** it calls `agent.respond`, **then** it works, and `session.sendInput` is refused.
+- [ ] **Given** a device scoped to some spaces, **when** it asks for a space outside the scope, **then** the answer is `NOT_FOUND`.
+- [ ] **Given** a device scoped to some spaces, **when** events are delivered, **then** none concerns a space outside the scope.
+- [ ] **Given** a local process, **when** it connects to the automation socket with a device's public key, **then** it isn't authenticated: device authentication is reachable only after the link handshake.
+- [ ] **Given** the existing automation socket, **when** a peer of another user connects, **then** it is still rejected, and existing token grants keep working unchanged.
+- [ ] **Given** a `grants.json` written by an older Trellis, **when** this version loads it, **then** every grant survives, and a file from a newer version is never overwritten.
+- [ ] **Given** a device grant, **when** time passes, **then** it never expires by date, and a device not seen for 90 days is revoked, with Settings → Devices saying so (time injected in tests).
+- [ ] **Given** a device's capabilities, **when** I read `session.get` through the link, **then** the same field-level rules apply as for an automation grant with those capabilities.
+
+### MC-5: Check agent events for the phone
+
+**Definition.** As the phone, I want to follow agents through the existing `agent` event topic, so that the workspace and notifications update without polling.
+
+The `agent` topic and `agent.state` already ship in protocol 2 (`EventsV2.swift`, `docs/api/events.md`). This story only checks what the phone relies on.
+
+**Acceptance criteria**
+
+- [ ] **Given** a grant with `workspace.read`, **when** it subscribes to the `agent` topic, **then** it receives `agent.state` with the pane, session, agent ID, state and time.
+- [ ] **Given** a subscriber whose scope excludes the space, **when** that agent's state changes, **then** it receives nothing.
+- [ ] **Given** any event on the topics the phone subscribes to, **when** I inspect it, **then** it carries no conversation text, prompt, command line or arguments, and a test pins this.
+- [ ] **Given** the state-change time in `agent.state`, **when** `agent.respond` is called with it as `expectedStateSince` (MC-23), **then** it identifies that state change exactly.
+
+### MC-6: Mirror attach API with a repaint
+
+**Definition.** As the phone's terminal, I want the session's size, modes and a repaint of the Mac's current screen in one answer, so that I show the same screen as the Mac without replaying everything.
+
+`session.readOutput` with `view: "screen"` returns plain text without colors, so it can't draw the screen. The repaint is generated from the Mac's own terminal (`TrellisTerminal`): its visible cells with attributes, the cursor, and up to 256 KB of scrollback, as escape sequences.
+
+**Acceptance criteria**
+
+- [ ] **Given** a running session and `session.output.read`, **when** the client calls `session.attachMirror`, **then** it gets the size, a mode preamble, a repaint and an output cursor.
+- [ ] **Given** the answer applied to a headless terminal of that size, followed by output from the cursor, **when** I compare screens, **then** the text, colors and cursor match the Mac's terminal for the same session.
+- [ ] **Given** output arriving while the repaint is generated, **when** the answer is built, **then** the repaint and the cursor are taken together on the terminal's parse queue, so no byte is missing or drawn twice.
+- [ ] **Given** a full-screen program last drawn more than 256 KB of output ago, **when** it is attached, **then** the screens still match.
+- [ ] **Given** a session using the alternate screen with mouse or bracketed-paste modes, **when** it is attached, **then** those modes are restored.
+- [ ] **Given** a remote workspace session, **when** it is attached, **then** the same rules apply, with its host in the grant's host scope as for `session.readOutput`.
+- [ ] **Given** no `session.output.read`, **when** the client calls it, **then** it is refused and no output is returned.
+- [ ] **Given** a session outside the scope, **when** the client calls it, **then** the answer is `NOT_FOUND`.
+- [ ] **Given** a cursor whose output has dropped out of the journal, or an app restart, **when** the client resumes, **then** it gets a gap and can attach again, never silently missing output.
+- [ ] **Given** any attach or detach, **when** it completes, **then** the PTY size is unchanged and the broker's single client is unaffected.
+- [ ] **Given** `docs/api/methods.md`, **when** this ships, **then** it documents `session.attachMirror`, and the MCP tool list and CLI help follow from the catalog.
+
+---
+
+## Epic 2: Pairing on the same network
+
+### MC-7: Reach the Mac on the same network
+
+**Definition.** As a Trellis user, I want my phone to find my Mac on the local network without a relay, so that it connects quickly and works with no internet.
+
+**Acceptance criteria**
+
+- [ ] **Given** a fresh install, **when** Trellis runs, **then** **Allow on this network** is off, and there is no listener and no advertisement.
+- [ ] **Given** **Allow on this network** is on, **when** Trellis runs, **then** it advertises `_trellis-link._tcp` with a short hash of its key and not the key.
+- [ ] **Given** a paired phone on the same network, **when** it opens the Mac, **then** it connects directly, and the app shows **Local**.
+- [ ] **Given** the phone hasn't been granted local network access, **when** it first browses, **then** iOS asks with Trellis's stated reason, and refusing shows how to enable it instead of failing silently.
+- [ ] **Given** **Allow on this network** is turned off, **when** the setting changes, **then** the listener and advertisement stop and open local connections close.
+- [ ] **Given** an unpaired device on the network, **when** it connects to the listener, **then** it gets no workspace data and is refused at the handshake.
+- [ ] **Given** many connections or stalled handshakes, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive.
+- [ ] **Given** the port is taken, **when** the listener starts, **then** Settings shows the error and Trellis keeps working.
+- [ ] **Given** a Tailscale or other VPN address for the Mac **(manual)**, **when** the phone connects to it, **then** the direct path works.
+
+### MC-8: Start and approve pairing on the Mac
+
+**Definition.** As a Trellis user, I want to start pairing on my Mac and approve the device there, so that nothing gets access without my decision at the Mac.
+
+**Acceptance criteria**
+
+- [ ] **Given** **Allow on this network** is off, **when** I choose **Pair iPhone or iPad…**, **then** Trellis says pairing needs it and offers to turn it on, and shows no code until it is on.
+- [ ] **Given** **Settings → Devices**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes.
+- [ ] **Given** a valid handshake, **when** it completes, **then** the Mac asks **Allow "<device name>" to connect?** with the permissions, their defaults and the space scope.
+- [ ] **Given** the sheet, **when** I look at Read workspace, **then** it is on and can't be turned off; View output, Answer agents, Type into sessions and Notifications are on; and Start and restart and Close are off by default.
+- [ ] **Given** the sheet, **when** I choose **Allow**, **then** a grant is created with exactly the chosen permissions and scope.
+- [ ] **Given** the sheet, **when** I choose **Cancel** or close Settings, **then** no grant exists and the phone says it was declined.
+- [ ] **Given** a code past five minutes or already used, **when** a phone presents it, **then** the handshake fails, no sheet appears, and no grant exists.
+- [ ] **Given** a wrong secret, **when** a phone attempts pairing, **then** the handshake fails with no sheet, and repeated attempts are rate-limited.
+- [ ] **Given** a device name holding control characters or an extreme length, **when** the sheet shows it, **then** it is shown safely and truncated.
+- [ ] **Given** pairing is cancelled or fails at any step, **when** I check `grants.json`, **then** nothing has changed.
+
+### MC-9: Scan the code on the phone
+
+**Definition.** As a Trellis user, I want to add my Mac by scanning its code, so that I can pair without typing anything.
+
+**Acceptance criteria**
+
+- [ ] **Given** the **Macs** screen, **when** I tap **Add Mac**, **then** the camera opens with instructions, after iOS asks for camera access with Trellis's reason.
+- [ ] **Given** camera access is refused, **when** the scanner opens, **then** it explains how to enable it.
+- [ ] **Given** a valid code, **when** it is scanned, **then** the phone connects and shows that it is waiting for approval on the Mac.
+- [ ] **Given** a QR code that isn't `trellis-pair:v1`, is malformed, or has an unknown version, **when** it is scanned, **then** the phone says why and connects nowhere.
+- [ ] **Given** the Mac approves, **when** the answer arrives, **then** the Mac is saved and the phone moves to its workspace without any further scan.
+- [ ] **Given** the Mac declines, the code expired or the handshake fails, **when** that happens, **then** the phone says which, and no record is saved.
+- [ ] **Given** a saved Mac, **when** the app is relaunched, **then** it reconnects by key with no code or token.
+- [ ] **Given** **Cancel** while waiting, **when** I tap it, **then** the connection closes and nothing is saved on either device.
+
+### MC-10: Manage and revoke devices
+
+**Definition.** As a Trellis user, I want to see and revoke my paired devices, so that I can cut off a lost phone immediately.
+
+**Acceptance criteria**
+
+- [ ] **Given** paired devices, **when** I open **Settings → Devices**, **then** each shows its name, permissions, space scope, when it was last seen and over which path.
+- [ ] **Given** a connected device, **when** I choose **Revoke**, **then** its connections and subscriptions close within a second.
+- [ ] **Given** a revoked device, **when** it tries to connect, **then** it is refused, and the phone says it's no longer paired.
+- [ ] **Given** a revoked device, **when** one of its agents changes state, **then** no push is sent.
+- [ ] **Given** a revoked device with a request in flight, **when** the revoke lands, **then** the request doesn't take effect afterwards.
+- [ ] **Given** **Remove** on the phone, **when** I confirm, **then** that Mac's keys and records are deleted on the phone.
+- [ ] **Given** a device's permissions are edited, **when** I save, **then** the new limits apply to its open connection without re-pairing.
+
+---
+
+## Epic 3: Follow and answer
+
+### MC-11: See spaces, tabs, panes and agent state
+
+**Definition.** As a Trellis user away from my Mac, I want to see my spaces, their tabs and panes, with each agent's state in words, so that I know at a glance which agent needs me and can open it.
+
+Follows the **Spaces** and **Space** screens in the mobile mockups.
+
+**Acceptance criteria**
+
+- [ ] **Given** a connected device, **when** **Spaces** opens, **then** it lists the spaces in scope in the Mac's sidebar order, each with its name, color, tab count and an agent summary in words (for example "1 needs you · 2 working").
+- [ ] **Given** agent panes that need me, in any space in scope, **when** **Spaces** opens, **then** they are listed first in a **Needs you** section, and tapping one opens its terminal.
+- [ ] **Given** a space, **when** I open it, **then** **Space** lists its tabs in the Mac's order with their titles and leading icons, and a split tab lists its panes under it.
+- [ ] **Given** agent tabs and panes, **when** they are listed, **then** each shows the agent's icon and **Working**, **Needs you**, **Done** or **Error** in words, never color alone.
+- [ ] **Given** the same network, **when** a tab is renamed, a tab or pane is added or closed, or an agent's state changes on the Mac, **then** the phone shows it within a second.
+- [ ] **Given** spaces outside the scope, **when** **Spaces** opens, **then** they don't appear in any form, including in the **Needs you** section.
+- [ ] **Given** a tab or pane is closed on the Mac while it is open on the phone, **when** the event arrives, **then** the phone returns to its space and says it closed.
+- [ ] **Given** an agent that needs me, **when** VoiceOver reads the row **(manual)**, **then** it says, for example, "Claude Code in api-server needs your input".
+
+### MC-12: Open a tab or pane as a live terminal
+
+**Definition.** As a Trellis user, I want to tap a tab or pane and see it as a live terminal, so that I see exactly what is on the Mac's screen.
+
+**Acceptance criteria**
+
+- [ ] **Given** `session.output.read`, **when** I tap a tab, **then** its focused pane opens as a terminal, and when I tap a pane, that pane opens.
+- [ ] **Given** the terminal is open, **when** I compare it with the Mac, **then** it shows the same screen text and keeps updating.
+- [ ] **Given** a split tab, **when** its terminal is open, **then** a strip of its panes shows in the header, and tapping one switches to it without going back.
+- [ ] **Given** the title menu, **when** I pick another tab of the same space, **then** that tab's terminal opens.
+- [ ] **Given** the terminal, **when** I pinch, drag or double-tap, **then** it zooms, pans or fits the width, at the Mac's size.
+- [ ] **Given** the terminal is open, **when** I rotate the phone, open it or leave it, **then** the PTY size doesn't change and the Mac's layout stays the same.
+- [ ] **Given** the session is resized on the Mac, **when** the change arrives, **then** the mirror attaches again at the new size.
+- [ ] **Given** the phone reconnects after a loss, **when** output dropped out of the journal, **then** the terminal attaches again and matches the Mac, rather than showing a corrupted screen.
+- [ ] **Given** no `session.output.read`, **when** I tap a tab or pane, **then** the app says output isn't allowed, and shows no terminal.
+- [ ] **Given** the terminal is closed or the app goes to the background, **when** I inspect the device, **then** no output was written to disk.
+- [ ] **Given** the session shows hostile escape sequences, **when** they render, **then** they can't reach the clipboard, open links or send input without my action.
+
+### MC-13: Type into a terminal
+
+**Definition.** As a Trellis user, I want to type into a terminal from the phone, so that I can handle anything the agent bar doesn't cover.
+
+**Acceptance criteria**
+
+- [ ] **Given** **Type into sessions**, **when** I tap `Esc`, `Tab`, `⌃`, an arrow or `↩` on the key bar, **then** the session receives exactly that key's bytes.
+- [ ] **Given** `⌃` then `C`, **when** I type them, **then** the session receives `0x03`, and the modifier clears afterwards.
+- [ ] **Given** the keyboard button, **when** I tap it, **then** the system keyboard opens, and typed text reaches the session.
+- [ ] **Given** a session in application cursor mode, **when** I tap an arrow, **then** the bytes match that mode.
+- [ ] **Given** no **Type into sessions**, **when** I open the terminal, **then** the key bar, keyboard and composer aren't offered.
+- [ ] **Given** a path change while input is in flight, **when** it is retried, **then** its `idempotencyKey` keeps it from being typed twice.
+- [ ] **Given** the session has ended or the connection is lost, **when** I type, **then** nothing is queued for later, and the app says it wasn't sent.
+
+### MC-14: Answer an agent from the terminal
+
+**Definition.** As a Trellis user, I want an agent bar under an agent's terminal, so that I can approve, reject or instruct it on a phone without hunting for keys.
+
+**Acceptance criteria**
+
+- [ ] **Given** an agent pane, **when** its terminal is open, **then** the agent bar shows the agent's icon, its state in words and how long it has been in that state, and updates without my action.
+- [ ] **Given** the agent needs me and the device has **Answer agents** or **Type into sessions**, **when** I look at the bar, **then** it offers **Approve**, **Reject** and **Reply**.
+- [ ] **Given** **Approve**, **Reject** or **Reply**, **when** I choose it, **then** the phone calls `agent.respond` with `approve`, `reject` or `reply` and `expectedState: needsInput`, and nothing else is sent.
+- [ ] **Given** the agent moved on before my answer arrived, **when** the Mac answers `INVALID_STATE`, **then** nothing was sent, and the phone says the prompt changed.
+- [ ] **Given** **Type into sessions**, **when** I send a prompt from the composer, including quotes, `$()` and new lines, **then** it arrives as typed through `session.sendInput`, with no shell or Trellis interpretation.
+- [ ] **Given** the composer, **when** I use dictation, **then** the text appears in the composer and isn't sent until I send it.
+- [ ] **Given** **Answer agents** without **Type into sessions**, **when** I open an agent pane, **then** only **Approve**, **Reject** and **Reply** are offered; with neither, the terminal is read-only.
+- [ ] **Given** **Require Face ID to send** is on, **when** I first send after the app comes to the foreground, **then** Face ID is asked first, and a failure or cancel sends nothing.
+- [ ] **Given** a lost connection, **when** I answer or send, **then** nothing is sent later, the message stays in the composer, and the app says it wasn't sent.
+
+### MC-15: Know when the Mac can't be reached
+
+**Definition.** As a Trellis user, I want the app to say plainly when my Mac is unreachable, so that I never act on stale state.
+
+**Acceptance criteria**
+
+- [ ] **Given** the Mac can't be reached, **when** the phone gives up the current attempt, **then** it shows **Mac asleep or offline** with the last-seen time.
+- [ ] **Given** last-known spaces and tabs are shown, **when** the Mac is offline, **then** states read as past ("Was working"), not as live capsules.
+- [ ] **Given** the Mac is offline, **when** I look at the terminal or the agent bar, **then** sending and answering are disabled.
+- [ ] **Given** the Mac comes back, **when** the phone reconnects, **then** the state is refreshed and the offline banner goes away without my action.
+- [ ] **Given** the device was revoked, **when** connecting fails for that reason, **then** the app says it's no longer paired, not that the Mac is offline.
+
+### MC-16: Use Trellis Mobile on iPad
+
+**Definition.** As a Trellis user with an iPad, I want the workspace beside the session with hardware keyboard support, so that I can work properly from a larger screen.
+
+**Acceptance criteria**
+
+- [ ] **Given** an iPad, **when** I open a Mac, **then** spaces and tabs are on the left and the selected tab or pane's terminal on the right.
+- [ ] **Given** an agent pane on iPad, **when** I select it, **then** its terminal opens with the agent bar.
+- [ ] **Given** a hardware keyboard **(manual)**, **when** I type, including control keys and arrows, **then** the session receives the matching bytes.
+- [ ] **Given** Split View or Slide Over at a narrow width, **when** the app resizes, **then** it falls back to the iPhone layout without losing the selected pane.
+- [ ] **Given** rotation or a window resize, **when** it happens, **then** the PTY size doesn't change.
+
+### MC-27: Bound the output sent to the phone
+
+**Definition.** As a Trellis user, I want a busy session to stay smooth on the phone, so that a long build log never clogs the link or slows the Mac.
+
+**Acceptance criteria**
+
+- [ ] **Given** a mirror, **when** the session prints, **then** output is sent in batches at most every 50 ms.
+- [ ] **Given** more than 1 MB unacknowledged for a session, **when** more output arrives, **then** the Mac stops that session's output and sends a gap, and the phone attaches again and gets a repaint.
+- [ ] **Given** one session flooding output, **when** another session or an agent changes, **then** its events still arrive within a second on the same network.
+- [ ] **Given** a phone in the background with mirrors open, **when** output keeps coming, **then** the Mac's memory for that phone stays bounded and the Mac app stays responsive.
+- [ ] **Given** `yes` running in a pane for a minute, **when** I watch the phone, **then** the app stays responsive and shows the current screen.
+
+---
+
+## Epic 4: Reach the Mac from anywhere
+
+### MC-17: A relay that can't read traffic
+
+**Definition.** As a Trellis user, I want a relay that joins my devices without being able to read or change anything, so that I can reach my Mac across NAT without trusting a server with my sessions.
+
+A Cloudflare Worker with Durable Objects, with its configuration in the repository so it can be self-hosted.
+
+**Acceptance criteria**
+
+- [ ] **Given** a Mac and a phone connected under one routing ID, **when** they exchange bytes, **then** the bytes arrive unchanged and in order.
+- [ ] **Given** a phone connects with no Mac registered, **when** it waits, **then** it gets a clear "not available" answer and no bytes are buffered for later delivery.
+- [ ] **Given** a client that can't prove the Mac's key, **when** it tries to register that routing ID, **then** it is refused, and the current Mac stays registered.
+- [ ] **Given** the relay, **when** I review its code and logs, **then** it never parses forwarded bytes and logs no payloads or push contents, and IP addresses are used only for rate limiting.
+- [ ] **Given** limits on streams per routing ID, connections per address, bytes per minute and idle time, **when** one is exceeded, **then** that connection is closed, and other routing IDs are unaffected.
+- [ ] **Given** a registration challenge that is replayed, **when** the relay checks it, **then** it is refused.
+- [ ] **Given** an instrumented hostile relay in tests that alters, replays or injects bytes, **when** the session runs through it, **then** the channel closes and no method runs.
+- [ ] **Given** a fresh account, **when** I follow the self-hosting instructions, **then** a relay deploys and works with Trellis.
+- [ ] **Given** the relay's configuration, **when** I list its secrets, **then** the Apple push key is the only one.
+
+### MC-18: Connect the Mac to the relay
+
+**Definition.** As a Trellis user, I want my Mac to stay reachable through the relay when I allow it, so that my phone can reach it from any network with no port forwarding.
+
+**Acceptance criteria**
+
+- [ ] **Given** **Allow from anywhere** is on, **when** Trellis runs, **then** it keeps one outbound connection to the relay, signed with its relay key.
+- [ ] **Given** a phone on another network, **when** it connects through the relay, **then** it runs the same handshake as on the local network and sees the same workspace.
+- [ ] **Given** the setting is off, which is the default, **when** Trellis runs, **then** it makes no connection to the relay.
+- [ ] **Given** the setting is turned off, **when** it changes, **then** the relay connection and all sessions over it close.
+- [ ] **Given** a custom relay address, **when** I enter a valid one, **then** Trellis uses it, an address that isn't `wss` is refused, and paired phones learn the new address.
+- [ ] **Given** the relay is down or the network changes, **when** the connection drops, **then** Trellis retries with backoff, Settings shows the state, and local use is unaffected.
+- [ ] **Given** the Mac sleeps and wakes, **when** it wakes, **then** it reconnects without user action.
+- [ ] **Given** a real device on mobile data behind NAT **(manual)**, **when** I open the Mac, **then** it connects, and the app shows **Relay**.
+
+### MC-19: Choose the best path and recover
+
+**Definition.** As a Trellis user, I want the app to pick the best path and survive network changes, so that I don't have to think about where I am.
+
+Each path is its own Noise session, so moving paths means a new connection. The phone subscribes again with `afterSequence` instead of carrying subscriptions across.
+
+**Acceptance criteria**
+
+- [ ] **Given** both paths are available, **when** the phone connects, **then** it races them, uses the first handshake that completes, and shows the current path.
+- [ ] **Given** the phone is on the relay, **when** the direct path becomes reachable, **then** it opens the direct connection, subscribes again with `afterSequence`, closes the relay connection, and no event is delivered twice or lost.
+- [ ] **Given** a same-network connection, **when** Wi-Fi drops, **then** it reconnects through the relay, if allowed, with backoff.
+- [ ] **Given** a reconnect, **when** the events are still in the ring, **then** they resume from the last sequence.
+- [ ] **Given** an `events.gap`, **when** it arrives, **then** the phone takes a fresh snapshot.
+- [ ] **Given** the Mac restarted, **when** the phone reconnects, **then** it detects the new instance and takes a fresh snapshot.
+- [ ] **Given** a path change, **when** input was in flight, **then** its `idempotencyKey` keeps it from being sent twice.
+- [ ] **Given** open terminals, **when** the path changes, **then** they attach again and match the Mac.
+- [ ] **Given** the app goes to the background and returns, **when** it is foregrounded, **then** it reconnects and refreshes without user action.
+
+---
+
+## Epic 5: Notifications
+
+### MC-20: Register a device for pushes
+
+**Definition.** As a Trellis user, I want my phone registered for pushes without the relay knowing whose it is, so that notifications work while my privacy holds.
+
+**Acceptance criteria**
+
+- [ ] **Given** a paired phone with notifications allowed, **when** it registers its push token, **then** the relay returns an opaque handle that doesn't reveal the token.
+- [ ] **Given** a handle, **when** the phone sends it, **then** it goes to the Mac inside the encrypted session only.
+- [ ] **Given** iOS rotates the push token, **when** the app next runs, **then** it re-registers and pushes keep working.
+- [ ] **Given** notification access is denied on the phone, **when** the app runs, **then** it says so and registers nothing.
+- [ ] **Given** the Notifications permission is off on the Mac, **when** the phone registers, **then** the Mac stores no handle and sends no pushes.
+- [ ] **Given** an invalid or retired handle, **when** a push is requested, **then** the relay refuses it, and doesn't say whether a device exists.
+
+### MC-21: Push when an agent needs you
+
+**Definition.** As a Trellis user, I want a push when an agent needs me, finishes or fails, so that I can leave my desk and still know when to act.
+
+**Acceptance criteria**
+
+- [ ] **Given** an agent in scope changes to needs you, done or error, **when** the Mac is awake and online, **then** one push is sent within five seconds.
+- [ ] **Given** an agent changes to working, **when** the event fires, **then** no push is sent.
+- [ ] **Given** an agent outside the device's space scope, **when** it changes state, **then** no push is sent to that device.
+- [ ] **Given** the pane is open on the phone in the foreground, **when** its state changes, **then** no push is sent for it.
+- [ ] **Given** many state changes in a short time, **when** a pane has had a push in the last 30 seconds or the device 20 in the last hour, **then** further pushes are held back, and both limits are covered by tests.
+- [ ] **Given** a push request, **when** I inspect what reaches the relay, **then** the payload is ciphertext only, and the relay learns only the routing ID, the time and the handle.
+- [ ] **Given** the relay is unavailable, **when** a push fails, **then** the failure doesn't affect the Mac app or the agent, and no output is logged.
+- [ ] **Given** a revoked device or Notifications turned off, **when** an agent changes state, **then** no push is sent.
+
+### MC-22: Show the decrypted notification
+
+**Definition.** As a Trellis user, I want the notification to say which agent needs me, so that I can tell at a glance whether to act.
+
+**Acceptance criteria**
+
+- [ ] **Given** a push arrives, **when** the extension decrypts it, **then** the alert shows the agent, state and tab title, for example "Claude Code needs you · api-server".
+- [ ] **Given** a payload that fails to decrypt or a key that is gone, **when** the extension runs, **then** the alert shows only "Trellis" and leaks nothing.
+- [ ] **Given** a replayed or tampered payload, **when** the extension checks it, **then** it shows no sender-supplied detail.
+- [ ] **Given** a phone that was restarted but not unlocked, **when** a push arrives, **then** the alert stays generic and appears without error.
+- [ ] **Given** what the relay and APNs handle, **when** I inspect the request, **then** the visible alert text is only "Trellis" **(manual for APNs production)**.
+
+### MC-23: Act from a notification
+
+**Definition.** As a Trellis user, I want to approve, reject or reply from the notification, so that an agent doesn't sit waiting until I open the app.
+
+Sending the wrong answer to an agent is the most dangerous failure in this feature, so the stale-state cases below matter as much as the normal path. Actions use `agent.respond`, which already refuses unless the agent needs input. This story adds `expectedStateSince` to it, so an answer can't reach a newer prompt.
+
+**Acceptance criteria**
+
+- [ ] **Given** a needs-you notification and a device with **Answer agents** or **Type into sessions**, **when** it opens, **then** it offers **Approve**, **Reject** and **Reply**.
+- [ ] **Given** a device with neither, or a done or error notification, **when** it opens, **then** it offers no action that sends input.
+- [ ] **Given** **Approve**, **Reject** or **Reply**, **when** chosen, **then** the phone reconnects in the background and calls `agent.respond` for that session only, with `expectedState: needsInput` and `expectedStateSince` from the notification.
+- [ ] **Given** `agent.respond` with `expectedStateSince`, **when** the run's state changed after that time, even back to needs input for a newer prompt, **then** it is refused with `INVALID_STATE` and no byte is written, and a test covers the race.
+- [ ] **Given** the session ended or the pane was closed, **when** I choose an action, **then** nothing is sent, and the phone says so.
+- [ ] **Given** the Mac is unreachable within the time iOS allows, **when** I choose an action, **then** nothing is queued for later, and the phone says it wasn't sent.
+- [ ] **Given** **Require Face ID to send** is on, **when** I choose an action, **then** Face ID is asked first, and a failure sends nothing.
+- [ ] **Given** tapping the notification itself, **when** the app opens, **then** it shows that pane's terminal.
+- [ ] **Given** `docs/api/methods.md`, **when** this ships, **then** it documents `expectedStateSince`.
+- [ ] **Given** a real device, locked, on mobile data **(manual)**, **when** I approve a real Claude Code permission prompt, **then** the agent continues on the Mac.
+
+---
+
+## Epic 6: After the first release
+
+### MC-24: Keep the Mac awake while agents run
+
+**Definition.** As a Trellis user, I want my Mac to stay awake while an agent works, if I ask, so that I can leave it running and still reach it.
+
+**Acceptance criteria**
+
+- [ ] **Given** the setting, which is off by default, **when** it is off, **then** Trellis holds no system activity for this purpose.
+- [ ] **Given** the setting is on and an agent pane is working, **when** I check the system's assertions, **then** Trellis holds an activity.
+- [ ] **Given** no agent pane is working, **when** the last one stops, **then** the activity is released.
+- [ ] **Given** the setting is turned off or Trellis quits while an agent works, **when** that happens, **then** the activity is released.
+
+### MC-25: Live Activity for a working agent
+
+**Definition.** As a Trellis user, I want a working agent on the Lock Screen and in the Dynamic Island, so that I can follow it without opening the app.
+
+**Acceptance criteria**
+
+- [ ] **Given** an agent starts working and Live Activities are allowed, **when** the app starts one, **then** it shows the agent, state and tab title.
+- [ ] **Given** the state changes, **when** the update arrives, **then** the activity shows the new state in words.
+- [ ] **Given** the agent ends, the device is revoked, or the Mac stays offline, **when** that happens, **then** the activity ends or says it's out of date, and never shows stale state as live.
+- [ ] **Given** an update through the relay, **when** I inspect it, **then** it reveals no more to the relay than a push does, or the story's design records the difference in the contract page first.
+- [ ] **Given** Live Activities are denied, **when** an agent works, **then** nothing else in the app is affected.
+
+### MC-26: Several Macs on one phone
+
+**Definition.** As a Trellis user with more than one Mac, I want them all in one app, so that I can follow agents across my machines.
+
+**Acceptance criteria**
+
+- [ ] **Given** several paired Macs, **when** I open **Macs**, **then** each shows whether it's reachable, its path and a summary of its agents.
+- [ ] **Given** two Macs, **when** I switch between them, **then** their workspaces, grants and keys stay separate.
+- [ ] **Given** a push from one Mac, **when** I open it, **then** it opens that Mac's pane, and its action goes only to that Mac.
+- [ ] **Given** one Mac is removed or revokes the phone, **when** that happens, **then** the other Macs are unaffected.
+
+---
+
+## Decisions and open questions
+
+These were open in an earlier draft. The contract page now records the decisions.
+
+1. **Stale-answer guard (MC-14, MC-23).** Decided: answers use `agent.respond`, which already refuses unless the run's state is `needsInput`. MC-23 adds `expectedStateSince`, so an answer can't reach a newer prompt.
+2. **Does Approve really send `1` `↩`?** Still open. `agent.respond` sends `1` + Return. Whether `1` alone already confirms in each agent's current menu is **pending** observation per agent (a known limit on the page). If it does, change `agent.respond` for that agent, not the phone.
+3. **The 256 KB replay (MC-6).** Decided: `session.attachMirror` returns a repaint generated from the Mac's terminal, plus up to 256 KB of scrollback, so a screen drawn long ago is still exact. `session.readOutput`'s screen view is plain text and can't be used for this.
+4. **Do device grants expire (MC-4)?** Decided: no expiry date. A device not seen for 90 days is revoked automatically.
+5. **Is Notifications a capability (MC-4, MC-21)?** Decided: no. It is a device setting stored with the grant and needs only `workspace.read`.
+6. **What the relay learns from a push (MC-20, MC-21).** Decided: pushes go over the Mac's signed relay connection, and the page says honestly that the relay sees the routing ID, the time and the handle, but not the space, session, agent or text.
+7. **Rate limits (MC-17, MC-21).** Decided as starting values: one push per pane every 30 seconds and 20 per device an hour; the relay allows 4 phone streams per routing ID, 20 connections a minute per address, 8 MB a minute per stream and 10 minutes idle. Tune after real use.
+8. **Multiple Macs in the first release (MC-26).** Decided: one Mac in the first release, and the **Macs** screen ships with room for more.
+9. **Network exposure.** Decided: **Allow on this network** and **Allow from anywhere** are both off by default (MC-7, MC-18).
+10. **Agent card.** Decided: there is no separate card. Tapping a tab or pane always opens the terminal, and an agent pane adds the agent bar (MC-14).

@@ -1,10 +1,10 @@
 # Mobile connect
 
-Trellis Mobile is an iPhone and iPad app that pairs with Trellis on your Mac. From it you can follow your spaces, tabs and panes, see what each coding agent is doing, answer an agent that needs you, and type into any session the pairing allows. It works on the same network and from anywhere else, across NAT, mobile data and hotel Wi-Fi. When an agent needs you while the app is closed, a push notification tells you, and you can answer from the notification.
+Trellis Mobile is an iPhone and iPad app that pairs with Trellis on your Mac. From it you can follow your spaces, tabs and panes, open any tab or pane as a live terminal, see what each coding agent is doing, answer an agent that needs you, and type into any session the pairing allows. It works on the same network and from anywhere else, across NAT, mobile data and hotel Wi-Fi. When an agent needs you while the app is closed, a push notification tells you, and you can answer from the notification.
 
 The phone only ever talks to the Trellis app it paired with. Session brokers keep running where they already run, on this Mac and on [remote workspace](remote-workspaces.md) hosts. The Mac app stays their only client and forwards what the phone is allowed to see. The phone never reaches a broker, an SSH host or the automation socket directly.
 
-All requirements here are P2 (draft). Nothing on this page is implemented yet.
+All requirements here are P2 (draft). Nothing on this page is implemented yet. It ships in three phases (see [Release phases](#release-phases)).
 
 ## How it fits together
 
@@ -18,87 +18,117 @@ All requirements here are P2 (draft). Nothing on this page is implemented yet.
 ```
 
 - **One encrypted session, end to end.** Everything between the phone and the Mac runs inside one [Noise](https://noiseprotocol.org) session (`Noise_IK_25519_ChaChaPoly_SHA256`; the first pairing uses `Noise_XXpsk3`). It's the same on both paths, so the relay forwards bytes it can't read or change.
-- **Same network.** The Mac advertises `_trellis-link._tcp` over Bonjour and accepts the connection on a Network.framework listener. The phone finds it with a browser and connects directly.
-- **Elsewhere.** The Mac keeps one outbound WebSocket to the Trellis relay. When the phone connects to the relay, the relay asks the Mac to open a second WebSocket and joins the two. Both devices only dial out, so neither needs an open port, port forwarding or a VPN. If both are on the same Tailscale network or another VPN, the phone's direct path works over it too.
+- **Same network.** The Mac advertises `_trellis-link._tcp` over Bonjour and accepts the connection on a Network.framework listener. The phone finds it with a browser and connects directly. If both devices are on the same Tailscale network or another VPN, this direct path works over it too, so the first phase already reaches the Mac from anywhere for VPN users.
+- **Elsewhere.** The Mac keeps one outbound WebSocket to the Trellis relay. When the phone connects to the relay, the relay asks the Mac to open a second WebSocket and joins the two. Both devices only dial out, so neither needs an open port, port forwarding or a VPN.
+- **Off until you turn it on.** **Allow on this network** and **Allow from anywhere** (Settings → Devices) are both off by default. Until one is on, Trellis opens no listener, advertises nothing and makes no connection to the relay. The automation socket stays AF_UNIX with its same-user check either way.
 - **Racing the paths.** The phone tries the direct path and the relay at the same time, uses whichever answers first, and moves to the direct path when it appears.
-- **The API.** Inside the session the phone speaks the same JSON-RPC 2.0 as the [automation API](../api/index.md): the same methods, capabilities, space scopes, event subscriptions and limits. The only difference is how it authenticates (FR-MC04).
+- **The API.** Inside the session the phone speaks the same protocol 2 JSON-RPC as the [automation API](../api/index.md): the same methods, capabilities, space scopes, event subscriptions and limits. The only difference is how it authenticates (FR-MC04). The phone adds one method, `session.attachMirror` (FR-MC11), and one parameter on `agent.respond` (FR-MC14). Both are open to automation too.
 
 ## Pairing
 
-1. On the Mac, open **Settings → Devices** and choose **Pair iPhone or iPad…**. Trellis shows a QR code for five minutes.
-2. In Trellis Mobile, tap **Add Mac** and scan it. The code carries the Mac's public key, a one-time secret, its local addresses, and the relay address with the Mac's routing ID: `trellis-pair:v1?k=…&s=…&lan=…&relay=…&rid=…&exp=…`.
+1. On the Mac, open **Settings → Devices** and choose **Pair iPhone or iPad…**. If **Allow on this network** is off, Trellis says pairing needs it and offers to turn it on. Trellis shows a QR code for five minutes.
+2. In Trellis Mobile, tap **Add Mac** and scan it. The code carries the Mac's public key, a one-time secret, its local addresses and, when **Allow from anywhere** is on, the relay address with the Mac's routing ID: `trellis-pair:v1?k=…&s=…&lan=…&relay=…&rid=…&exp=…`.
 3. The phone connects and runs the pairing handshake, keyed by the one-time secret. That proves both devices saw the same code, and it gives the Mac the phone's public key and name.
 4. The Mac asks **Allow "<device name>" to connect?** and lists what the phone may do (below) and which spaces it can see. Nothing is granted until you choose **Allow**.
 5. The phone saves the Mac. From then on it reconnects by key, with no code and no token.
 
-What a paired device may do is an automation grant whose principal is the device's key instead of a token:
+What a paired device may do is an automation grant whose principal is the device's key instead of a token. The permissions are protocol 2 [capabilities](../api/permissions.md):
 
-| Permission | Default | Lets the phone |
-| --- | --- | --- |
-| Read workspace (`metadata.read`) | On, required | See spaces, tabs, panes, session and agent state |
-| Read output (`session.output.read`) | On | See screens and follow output live |
-| Send input (`session.input`) | On | Type into sessions and answer agents |
-| Start and restart (`session.start`) | Off | Start stopped sessions and resume agents |
-| Close (`session.close`) | Off | Close panes, with the usual confirmation for running ones |
-| Notifications | On | Get pushes when an agent needs you, finishes or fails |
+| Permission | Capabilities | Default | Lets the phone |
+| --- | --- | --- | --- |
+| View workspace | `workspace.read` | On, required | See spaces, tabs, panes, session and agent state |
+| View output | `session.output.read` | On | Open tabs and panes as live terminals |
+| Answer agents | `agent.respond` | On | **Approve**, **Reject** and **Reply** to an agent that needs you, and nothing else |
+| Type into sessions | `session.input` | On | Use the key bar, the keyboard and the composer in any session |
+| Start and restart | `session.start`, `agent.control` | Off | Start stopped sessions and restart or resume agents |
+| Close | `session.close` | Off | Close panes, with the usual confirmation for running ones |
+
+**Answer agents** is the narrow one. A phone with it but without **Type into sessions** can answer an agent's prompt through `agent.respond`, which sends fixed bytes only while the agent needs you, and can't type anything else.
+
+**Notifications** is a setting on the device, not a capability: it gates no method. It is on by default and is offered only with **View workspace**. Pushes carry only what that permission already shows.
+
+A device grant has no expiry date, because it is bound to a key that never leaves the device and can be revoked at any time. A device not seen for 90 days is revoked automatically, and Settings → Devices says so.
 
 **Settings → Devices** lists each paired device with its permissions, its space scope, when it was last seen and over which path. **Revoke** cuts it off at once.
 
 ## What the app shows
 
-- **Macs.** Every paired Mac, whether it's reachable, and over which path (**Local**, **Relay**).
-- **Workspace.** Spaces → tabs → panes, as in the Mac sidebar, with each agent's icon and state in words: **Working**, **Needs you**, **Done**, **Error**. Panes that need you are listed at the top.
-- **Agent card.** For an agent pane: the agent, its state and for how long, the last lines of its screen, quick keys (`1`, `2`, `3`, `↩`, `Esc`, `⌃C`), and a composer for a prompt (with dictation) that is sent as input. This is the default view for agent panes on iPhone.
-- **Terminal.** A live mirror of any pane, drawn by SwiftTerm at the Mac's size (pinch to zoom, drag to pan), with a key bar for `Esc`, `Tab`, `⌃`, arrows and `↩`. The phone never resizes the session: the Mac's layout is unchanged. On iPad it is the default view, and a hardware keyboard types into it.
-- **iPad.** A split view with the workspace on the left and the agent card or terminal on the right.
+The app is built around the Mac's own structure: spaces, then tabs, then panes. Selecting a tab or a pane opens it as a terminal.
+
+- **Macs.** The paired Mac, whether it's reachable, and over which path (**Local**, **Relay**). The first release pairs one Mac; the screen leaves room for more.
+- **Spaces** (home). Every space in scope, in the Mac's sidebar order, with its name, color and tab count, and a summary of its agents in words (for example "1 needs you · 2 working"). A **Needs you** section above them lists every agent pane that needs you, across spaces, so one tap opens it.
+- **Space.** The space's tabs in order, each with its title, its leading icon (the agent's icon for an agent tab) and the agent's state in words: **Working**, **Needs you**, **Done**, **Error**. A tab split into panes lists its panes under it, each with its title and its own state. Tapping a tab opens its focused pane; tapping a pane opens that pane.
+- **Terminal.** A live mirror of the pane, drawn by SwiftTerm at the Mac's size (pinch to zoom, drag to pan, double-tap to fit the width). The header shows the tab's title, and a strip of the tab's panes when it's split, so you can switch panes without going back. A menu in the title switches to another tab in the same space. The key bar under it holds `Esc`, `Tab`, `⌃`, arrows, `↩` and the keyboard. The phone never resizes the session: the Mac's layout is unchanged.
+- **Agent bar.** On an agent pane, a bar above the key bar shows the agent's icon, its state in words and for how long. While the agent needs you, it shows **Approve**, **Reject** and **Reply**, and the last lines of the prompt are already on screen above it. A composer (with dictation) sends a prompt as input.
+- **iPad.** A split view with spaces and tabs on the left and the terminal on the right. A hardware keyboard types into the terminal.
 
 ## Notifications
 
-When an agent in a pane the device can see changes to needs you, done or error (FR-AG14's triggers), the Mac sends a push through the relay. The payload is encrypted with a key only the Mac and that phone share, so the relay and Apple see only "Trellis". On the phone, a notification extension decrypts it and shows, for example, "Claude Code needs you · api-server". The notification offers **Approve** (sends `1` `↩`), **Reject** (sends `Esc`) and **Reply** (sends the text and `↩`), each only if the device may send input. A Live Activity can show a working agent on the Lock Screen and in the Dynamic Island.
+When an agent in a pane the device can see changes to needs you, done or error (FR-AG14's triggers), the Mac sends a push through the relay. The payload is encrypted with a key only the Mac and that phone share, so the relay and Apple see only "Trellis". On the phone, a notification extension decrypts it and shows, for example, "Claude Code needs you · api-server". A needs-you notification offers **Approve**, **Reject** and **Reply** to a device with **Answer agents** or **Type into sessions**. Each calls `agent.respond` for that session, guarded by the state change the notification is about (FR-MC14). Tapping the notification opens the pane's terminal. A Live Activity can show a working agent on the Lock Screen and in the Dynamic Island.
 
-The phone registers its push token with the relay and gets back an opaque handle. It gives the handle to the Mac inside the encrypted session, and the Mac uses it to ask for pushes. The Apple push key lives only on the relay. The Mac never has it, and the relay never learns which Mac or session a push is about.
+The phone registers its push token with the relay and gets back an opaque handle. It gives the handle to the Mac inside the encrypted session, and the Mac uses it to ask for pushes. The Apple push key lives only on the relay. The Mac never has it. The relay sees which routing ID asked for a push, when, and for which handle, but never which space, session or agent it is about, or what it says.
 
 ## Following a session
 
-To show a terminal, the phone calls `session.attachMirror`. The Mac answers with the session's size, a preamble that restores the terminal's modes (the broker's mode tracking), and the most recent output, up to 256 KB. The `output` subscription then carries on from the returned cursor, so the phone's terminal reaches the same screen as the Mac's. After a reconnect, metadata subscriptions resume from the last sequence (`afterSequence`), and an `events.gap` makes the phone take a fresh snapshot.
+To show a terminal, the phone calls `session.attachMirror`. The Mac answers with:
 
-Agent state reaches the phone through a new `agent` event topic: `agent.state` with the pane, session, agent ID, state, and when it changed. This also closes the "subscribe to agent state" gap in [Coding agents](agents.md#known-limits).
+- the session's size,
+- a preamble that restores the terminal's modes (the same mode tracking the broker uses for a re-attach),
+- a **repaint**: escape sequences generated from the Mac's own terminal that redraw its current screen with colors and attributes, the cursor, and up to 256 KB of recent scrollback, and
+- a cursor into the output stream, taken together with the repaint, so no byte is missed or drawn twice.
+
+The `output` subscription then carries on from that cursor, so the phone's terminal reaches the same screen as the Mac's, even when a full-screen program drew it long ago. When the Mac's terminal is resized, the phone gets the new size and attaches again.
+
+Output to the phone is bounded. The Mac sends output in batches at most every 50 ms. If more than 1 MB is sent but not yet acknowledged (a slow network, a phone in the background), the Mac stops sending that session and sends a gap. The phone then attaches again and gets one repaint instead of the backlog, so a busy build log never clogs the link.
+
+After a reconnect, metadata subscriptions resume from the last sequence (`afterSequence`), and an `events.gap` makes the phone take a fresh snapshot. Input that was in flight carries an `idempotencyKey`, so a path change never types it twice.
+
+Agent state reaches the phone through the existing `agent` event topic (`agent.state`, `agent.started`, `agent.ended`; see [Events](../api/events.md)).
 
 ## Requirements
 
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
-| FR-MC01 | Pair a phone or iPad with a single-use QR code, approved on the Mac. | **Pair iPhone or iPad…** shows a code that expires after five minutes and works once. A scanned code starts the handshake. The Mac shows the device's name, the permissions and the space scope, and grants nothing until **Allow**. **Cancel**, an expired code, a code that was already used or a failed handshake leaves no grant behind, and the phone says why. |
+| FR-MC01 | Pair a phone or iPad with a single-use QR code, approved on the Mac. | **Pair iPhone or iPad…** shows a code that expires after five minutes and works once, and offers to turn on **Allow on this network** if it's off. A scanned code starts the handshake. The Mac shows the device's name, the permissions and the space scope, and grants nothing until **Allow**. **Cancel**, an expired code, a code that was already used or a failed handshake leaves no grant behind, and the phone says why. |
 | FR-MC02 | Encrypt and authenticate every byte between phone and Mac, end to end. | Both paths use the Noise profiles above, with the Mac's key pinned from the QR code. A frame that has been tampered with, replayed or reordered closes the connection. A peer whose key isn't paired is refused before any method runs. Keys are rotated after 2^20 messages or an hour. The Noise code passes the published Noise test vectors. |
 | FR-MC03 | Store keys on the device only. | The Mac keeps its link keys in the Keychain (this device only). The phone keeps its private key and each Mac's record in the Keychain (`AfterFirstUnlockThisDeviceOnly`), shared with its notification extension through an app group. Neither leaves the device, appears in a backup or is logged. |
-| FR-MC04 | A paired device is an automation grant bound to its key. | The device's permissions and space scope are checked by the same authorization as the automation API: a space outside the scope is `NOT_FOUND`, a method without its permission is refused. Grants are saved in `grants.json` (0600) with the device's public key and never a token. The automation socket's same-user check is unchanged. |
+| FR-MC04 | A paired device is a protocol 2 automation grant bound to its key. | The device's capabilities (the table above) and space scope are checked by the same authorization as the automation API: a space outside the scope is `NOT_FOUND`, a method without its capability is `PERMISSION_DENIED`. Grants are saved in `grants.json` (0600) with the device's public key and never a token, and an older `grants.json` migrates without losing a grant. A device grant has no expiry date and is revoked after 90 days unseen. The automation socket's same-user check is unchanged, and a device key can't authenticate on the socket. |
 | FR-MC05 | Revoke a device at once. | **Revoke** in Settings → Devices closes the device's connections and subscriptions within a second, stops its pushes, and its next connection is refused. Removing the Mac on the phone deletes its keys there. |
-| FR-MC06 | Find and reach the Mac on the same network. | With **Allow on this network** on, the Mac advertises `_trellis-link._tcp` with a short hash of its key, not the key. The phone connects without the relay, and Trellis Mobile asks for local network access with a reason. Turning the setting off stops the listener and the advertisement. |
-| FR-MC07 | Reach the Mac from anywhere through the relay. | With **Allow from anywhere** on, the Mac keeps an outbound connection to the relay, signed with its relay key. A phone on another network connects through it with the same handshake. Only the holder of the Mac's key can register its routing ID. The relay address can be changed to a self-hosted one. Turning the setting off closes the relay connection. |
-| FR-MC08 | Choose the best path and recover from network changes. | The phone races the direct path and the relay, uses the first that completes, and moves to the direct path when it becomes reachable, without losing subscriptions. After losing the connection it reconnects with backoff and resumes events from the last sequence, or takes a fresh snapshot after `events.gap`. The app shows the current path. |
-| FR-MC09 | Show the workspace and agent state, in words. | The phone lists the spaces, tabs and panes in its scope, in order, with titles. Agent panes show the agent's icon and **Working**, **Needs you**, **Done** or **Error**, never color alone. Panes that need you are listed first. Changes on the Mac show within a second on the same network. VoiceOver reads, for example, "Claude Code in api-server needs your input". |
-| FR-MC10 | Publish agent state as an event. | `events.subscribe` accepts the `agent` topic, and an agent's state change emits `agent.state` with the pane, session, agent ID, state and time, within the subscriber's space scope. No event carries conversation text or a command line. |
-| FR-MC11 | Mirror a terminal faithfully without changing its size. | `session.attachMirror` returns the size, the mode preamble, up to 256 KB of recent output and a cursor. The phone's terminal then shows the same screen text as the Mac's for the same session. The PTY size doesn't change when the phone attaches, detaches or rotates. A session whose output dropped out of the journal reports a gap and is re-attached. |
-| FR-MC12 | Answer agents from the agent card. | The quick keys and the composer send exactly their bytes through `session.sendInput`, and only with **Send input**. Without it the controls are hidden and the card is read-only. A prompt is sent as typed, with no shell or Trellis interpretation. With **Require Face ID to send** on, each sending session asks first. |
-| FR-MC13 | Notify when an agent needs you, finishes or fails. | With notifications allowed, an agent state change to needs you, done or error in a pane in scope sends one push within five seconds while the Mac is awake and online. The relay and APNs see only ciphertext and a generic "Trellis" alert, and the notification extension shows the agent, state and tab title. Pushes are rate-limited per device, and none is sent while that pane is open on the phone in the foreground. |
-| FR-MC14 | Act from a notification. | **Approve**, **Reject** and **Reply** appear only for a device with **Send input**. Choosing one reconnects in the background and sends `1` `↩`, `Esc`, or the reply and `↩` to that session. If the session ended or the state changed, nothing is sent and the phone says so. |
+| FR-MC06 | Find and reach the Mac on the same network, only when allowed. | **Allow on this network** is off by default; while it's off there is no listener and no advertisement. With it on, the Mac advertises `_trellis-link._tcp` with a short hash of its key, not the key. The phone connects without the relay, and Trellis Mobile asks for local network access with a reason. Turning the setting off stops the listener and the advertisement and closes local connections. |
+| FR-MC07 | Reach the Mac from anywhere through the relay, only when allowed. | **Allow from anywhere** is off by default; while it's off Trellis makes no connection to the relay. With it on, the Mac keeps an outbound connection to the relay, signed with its relay key. A phone on another network connects through it with the same handshake. Only the holder of the Mac's key can register its routing ID. The relay address can be changed to a self-hosted one. Turning the setting off closes the relay connection. |
+| FR-MC08 | Choose the best path and recover from network changes. | The phone races the direct path and the relay, uses the first that completes, and moves to the direct path when it becomes reachable. On every new connection it subscribes again with `afterSequence`, so no event is lost or delivered twice, and input in flight carries an `idempotencyKey`, so it's never typed twice. After losing the connection it reconnects with backoff, or takes a fresh snapshot after `events.gap` or when the Mac's instance changed. The app shows the current path. |
+| FR-MC09 | Show spaces, tabs, panes and agent state, in words. | **Spaces** lists the spaces in scope in the Mac's order, with names, tab counts and an agent summary in words, and a **Needs you** section first. **Space** lists its tabs in order with titles and, for split tabs, their panes. Agent tabs and panes show the agent's icon and **Working**, **Needs you**, **Done** or **Error**, never color alone. Changes on the Mac show within a second on the same network. VoiceOver reads, for example, "Claude Code in api-server needs your input". |
+| FR-MC10 | Agent state events carry no private text. | The phone follows agents through the existing `agent` topic (`agent.state` with the pane, session, agent ID, state and time, within the subscriber's space scope). No event on any topic the phone subscribes to carries conversation text, a prompt or a command line. |
+| FR-MC11 | Open a tab or pane as a faithful terminal without changing its size. | Tapping a tab opens its focused pane, and tapping a pane opens that pane. `session.attachMirror` returns the size, the mode preamble, a repaint of the Mac's current screen with attributes and up to 256 KB of scrollback, and an output cursor taken together with the repaint. The phone's terminal then shows the same screen text as the Mac's for the same session, including a full-screen program last drawn long ago. The PTY size doesn't change when the phone attaches, detaches or rotates. A session whose output dropped out of the journal reports a gap and is attached again. |
+| FR-MC12 | Answer and instruct agents from the terminal. | On an agent pane that needs you, the agent bar's **Approve**, **Reject** and **Reply** call `agent.respond`, and need **Answer agents** or **Type into sessions**. The key bar, the keyboard and the composer send exactly their bytes through `session.sendInput`, and need **Type into sessions**; without it they're hidden. Without either, the terminal is read-only. A prompt is sent as typed, with no shell or Trellis interpretation. With **Require Face ID to send** on, Face ID is asked before the first send each time the app comes to the foreground. |
+| FR-MC13 | Notify when an agent needs you, finishes or fails. | With **Notifications** on, an agent state change to needs you, done or error in a pane in scope sends one push within five seconds while the Mac is awake and online. The relay and APNs see only ciphertext and a generic "Trellis" alert, and the notification extension shows the agent, state and tab title. At most one push per pane every 30 seconds and 20 per device an hour, and none while that pane is open on the phone in the foreground. |
+| FR-MC14 | Act from a notification without answering a prompt that moved on. | **Approve**, **Reject** and **Reply** appear only on a needs-you notification, for a device with **Answer agents** or **Type into sessions**. Choosing one reconnects in the background and calls `agent.respond` for that session with `expectedState: needsInput` and `expectedStateSince`, the time of the state change the notification is about. If the session ended, the state changed or the agent asks something newer, the Mac refuses with `INVALID_STATE`, nothing is sent, and the phone says so. If the Mac can't be reached in time, nothing is queued and the phone says it wasn't sent. |
 | FR-MC15 | Say what the Mac is doing when it can't be reached. | The phone shows **Mac asleep or offline** with the last-seen time, and it never shows stale state as live. On the Mac, **Keep this Mac awake while agents run** (off by default) holds a system activity while an agent pane is working. |
-| FR-MC16 | Keep the relay blind and bounded. | The relay forwards bytes only after both sides connect, never parses them, and logs no payloads, push contents or IP addresses beyond rate limiting. It limits streams per routing ID, connections per address, bytes per minute and idle time. Its only secret is the Apple push key. |
+| FR-MC16 | Keep the relay blind and bounded. | The relay forwards bytes only after both sides connect, never parses them, and logs no payloads, push contents or IP addresses beyond rate limiting. Starting limits: 4 phone streams per routing ID, 20 connections a minute per address, 8 MB a minute per stream, 10 minutes idle. Its only secret is the Apple push key. |
+| FR-MC17 | Bound the output sent to the phone. | Output for a mirror is sent in batches at most every 50 ms. When more than 1 MB is unacknowledged, the Mac stops that session's output and sends a gap, and the phone attaches again and gets a repaint. A busy session never delays events or other sessions on the same link, and the Mac app stays responsive. |
+
+## Release phases
+
+1. **Local first.** Pairing, device grants, **Allow on this network**, the Spaces, Space and Terminal screens, the agent bar and typing (FR-MC01 to FR-MC06, FR-MC09 to FR-MC12, FR-MC15, FR-MC17). This covers following, seeing and acting on the same network and over a VPN, with no server to run.
+2. **From anywhere.** The relay and path racing (FR-MC07, FR-MC08, FR-MC16).
+3. **Notifications.** Pushes and notification actions (FR-MC13, FR-MC14), then the Live Activity.
 
 ## Trust and safety
 
+- **Nothing is exposed by default.** No listener, advertisement or relay connection exists until you turn one on.
 - **The relay is untrusted.** It can delay or drop traffic, but it can't read, change or forge it, and it can't pair itself to your Mac. Self-host it (a Cloudflare Worker with Durable Objects, configuration in the repository) if you don't want to rely on the hosted one.
-- **A lost phone.** Revoke it in Settings → Devices. Until then, it can do only what its grant allows, inside its space scope, and **Require Face ID to send** keeps input behind the device owner's face.
+- **A lost phone.** Revoke it in Settings → Devices. Until then, it can do only what its grant allows, inside its space scope, and **Require Face ID to send** keeps input behind the device owner's face. Pairing with **Answer agents** but without **Type into sessions** limits a phone to answering prompts.
 - **A hostile local network.** Bonjour shows only a key hash, and the connection is authenticated by key, so a look-alike Mac or a man in the middle fails the handshake.
 - **The QR code** works once, for five minutes, and pairs nothing without **Allow** on the Mac. Someone who photographs it would still need you to approve their device.
 - **Nothing new is stored.** Terminal output, typed input and prompts aren't saved or logged on the Mac, the relay or the phone, beyond the mirror the phone holds in memory while it's open.
-- **Output is never treated as instructions** (INT-06). Notification actions send fixed bytes or your own text, and only to the session the notification is about.
+- **Output is never treated as instructions** (INT-06). Notification actions send fixed bytes or your own text, and only to the session and the prompt the notification is about.
 
 ## Known limits
 
 - The Mac has to be awake and running Trellis. A sleeping Mac can't be woken from outside the local network.
 - The terminal mirror uses the Mac's size, so a wide terminal is small on an iPhone until you zoom. Fitting the session to the phone is planned.
-- **Approve** sends `1` `↩`, which matches Claude Code's and Codex's approval menus today. An agent whose menu differs needs the card's quick keys.
+- **Approve** is `agent.respond`'s `1` `↩`, which is meant to match Claude Code's and Codex's approval menus. Whether `1` alone already confirms in each agent's current menu, leaving `↩` for whatever comes next, is **pending** observation per agent. An agent whose menu differs needs the key bar.
 - Pushes depend on the relay and on Apple's push service, so they can arrive late or not at all.
 - Live Activities and multi-Mac use on one phone come after the first release.
+- The push and relay limits are starting values, to be tuned after real use.
 - Manual checks that can't run in CI stay **pending** until observed: a real device on mobile data across NAT, APNs production, VoiceOver, and a hardware keyboard on iPad.
