@@ -32,7 +32,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
                 ]
             ),
             (.selection, ["selection.space", "selection.tab", "selection.pane"]),
-            (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged"]),
+            (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged", "session.resized"]),
             (.attention, ["pane.needsInput", "pane.progress", "tab.busy"]),
             (.shell, ["command.started", "command.finished", "folder.changed"]),
             (.agent, ["agent.state", "agent.settings", "agent.started", "agent.ended", "agent.availability"]),
@@ -49,7 +49,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
     }()
 
     /// Live status reported at most once per window per resource and type (the latest state wins).
-    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "tab.busy", "agent.state", "agent.settings"]
+    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "tab.busy", "agent.state", "agent.settings", "session.resized"]
 }
 
 /// A host an event concerns. Remote link and helper events need the host's current approval (`connectionRevision`);
@@ -188,6 +188,11 @@ extension EventDraftV2 {
         var data: [String: JSONValue] = ["state": .string(progress.state.rawValue)]
         if let percent = progress.percent { data["percent"] = .number(Double(percent)) }
         return pane("pane.progress", ref, data)
+    }
+
+    /// `session.resized`: the app's terminal for the session has a new grid (FR-MC11). A mirror attaches again.
+    public static func sessionResized(_ ref: PaneRefV2, columns: Int, rows: Int) -> Self {
+        session("session.resized", ref, ["columns": .number(Double(columns)), "rows": .number(Double(rows))])
     }
 
     public static func tabBusy(tab: UUID, space: UUID, busy: Bool) -> Self {

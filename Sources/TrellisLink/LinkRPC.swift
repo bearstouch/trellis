@@ -95,6 +95,14 @@ public actor LinkRPCConnection {
         return try result.get()
     }
 
+    /// A JSON-RPC notification (no id, no answer), such as `LinkOutput.ackNotification`. Dropped once closed.
+    public func notify(_ method: String, _ params: [String: LinkJSON] = [:]) {
+        guard !closed else { return }
+        let message: LinkJSON = .object(["jsonrpc": .string("2.0"), "method": .string(method), "params": .object(params)])
+        guard let body = try? Self.encoder.encode(message) else { return }
+        do { stream.send(try channel.send(body, now: now())) } catch { fail() }
+    }
+
     public func close() { fail() }
 
     private func readLoop() async {

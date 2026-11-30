@@ -1765,6 +1765,10 @@ public final class AppWorkspaceModel: ObservableObject {
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.applyProgress(report, paneID: pane.id)
         }
+        terminal.onResized = { [weak self, weak terminal] columns, rows in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.liveSessionResized(paneID: pane.id, columns: columns, rows: rows)
+        }
         terminal.onShellIntegrationEvent = { [weak self, weak terminal] event in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.applyShellEvent(event, paneID: pane.id)

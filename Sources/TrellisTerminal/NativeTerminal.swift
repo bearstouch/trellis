@@ -58,6 +58,8 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var onNotification: ((TerminalNotification) -> Void)?
     /// OSC 9;4 progress reports (FR-T09); never an attention request.
     public var onProgress: ((TerminalProgressReport) -> Void)?
+    /// The grid's columns and rows changed (FR-MC11: a mirror on the phone attaches again at the new size).
+    public var onResized: ((Int, Int) -> Void)?
     private var kittyNotifications = KittyNotificationAssembler()
     /// The audible half of the bell (FR-T07); injected so tests stay silent.
     var playBell: () -> Void = { NSSound.beep() }
@@ -201,6 +203,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         if !applyingAppearance { invalidateSearchForOutput() }
         guard let size = try? TerminalSize(columns: newCols, rows: newRows) else { return }
         try? adapter.resize(size)
+        onResized?(newCols, newRows)
     }
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
         // Replayed queries (DA, DSR, cursor reports, kitty `p=?`) were answered when first printed; never again.

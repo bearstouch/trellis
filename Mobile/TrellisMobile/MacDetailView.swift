@@ -1,7 +1,7 @@
 import SwiftUI
 import TrellisLink
 
-/// One paired Mac: its connection in words, and **Remove** (MC-10). Its spaces arrive with MC-11.
+/// One paired Mac's details: its connection in words, and **Remove** (MC-10). Its spaces are `SpacesView`.
 struct MacDetailView: View {
     let id: String
     @Environment(AppModel.self) private var model
@@ -41,9 +41,6 @@ struct MacDetailView: View {
                 LabeledContent("Tailscale addresses", value: "\(entry.mac.tailscaleAddresses.count)")
                 LabeledContent("Last seen", value: entry.mac.lastSeenAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not since pairing")
                 LabeledContent("Paired", value: entry.mac.pairedAt.formatted(date: .abbreviated, time: .shortened))
-            }
-            Section("Spaces") {
-                Text("Spaces arrive in a later update.").foregroundStyle(.secondary)
             }
             Section {
                 Button("Remove Mac", role: .destructive) { removing = entry }

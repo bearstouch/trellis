@@ -116,10 +116,17 @@ public actor LinkSession {
         return try await connection.call(method, params)
     }
 
+    /// A notification on the current connection (an output acknowledgement, MC-27); dropped when there is none.
+    public func notify(_ method: String, _ params: [String: LinkJSON]) async {
+        await connection?.notify(method, params)
+    }
+
     /// A mutating call carrying `idempotencyKey`, sent again once if the connection is lost before the answer and a new one
     /// opens within `window` (a path change, FR-MC08). The Mac runs a repeated key once, so input is never typed twice.
     public func callIdempotent(_ method: String, _ params: [String: LinkJSON], window: TimeInterval = 8) async throws(LinkRPCError) -> LinkJSON {
         guard params["idempotencyKey"]?.string?.isEmpty == false else { throw .malformed }
+        // No connection when asked: fail at once. Only a call the connection was lost under waits for the next one.
+        guard connection != nil else { throw .connectionLost }
         do {
             return try await call(method, params)
         } catch .connectionLost {

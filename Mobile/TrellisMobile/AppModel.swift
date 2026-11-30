@@ -3,14 +3,17 @@ import Observation
 import SwiftUI
 import TrellisLink
 
-/// The app's state (MC-9, MC-10, MC-19): the phone's key and paired Macs from the Keychain, and one `LinkSession` per Mac.
-/// Sessions run while the app is in the foreground and stop in the background; returning reconnects without user action.
-/// The first release pairs one Mac; the list keeps room for more (MC-26).
+/// The app's state (MC-9 to MC-19): the phone's key and paired Macs from the Keychain, one `LinkSession` per Mac with its
+/// `MacWorkspace`, and where the app is (`path`). Sessions run while the app is in the foreground and stop in the
+/// background; returning reconnects and refreshes without user action. The first release pairs one Mac; the list keeps
+/// room for more (MC-26).
 @MainActor @Observable
 final class AppModel {
     struct Entry: Identifiable {
         var mac: SavedMac
         var state: LinkSession.State
+        /// Bonjour finds the Mac on this network now; when it doesn't, an unreachable Mac suggests Tailscale (MC-15).
+        var onLocalNetwork = false
         var id: String { mac.id }
     }
 
@@ -20,6 +23,10 @@ final class AppModel {
     private(set) var localNetworkDenied = false
     /// Add Mac is open: browse so a local network refusal shows up there too.
     var pairing = false { didSet { updateDiscovery() } }
+    /// The navigation path, shared by the iPhone stack and the iPad split view (MC-16).
+    var path: [Route] = []
+    let gate = SendGate()
+    private(set) var workspaces: [String: MacWorkspace] = [:]
 
     @ObservationIgnored private let macStore: SavedMacStore
     @ObservationIgnored private let identityStore: LinkIdentityStore
@@ -77,6 +84,7 @@ final class AppModel {
         case .background:
             guard active else { return }
             active = false
+            gate.lock()
             for session in sessions.values { Task { await session.stop() } }
             updateDiscovery()
         case .inactive: break
@@ -111,6 +119,11 @@ final class AppModel {
         do { remaining = try macStore.remove(publicKey: entry.mac.publicKey) } catch { return LinkWords.store(error) }
         entries.removeAll { $0.id == id }
         endSession(id)
+        path.removeAll { route in
+            switch route {
+            case .mac(let mac), .macInfo(let mac), .space(let mac, _), .terminal(let mac, _): mac == id
+            }
+        }
         updateDiscovery()
         guard remaining == 0 else { return nil }
         phoneKey = nil
@@ -127,10 +140,14 @@ final class AppModel {
         let id = mac.id
         let session = LinkSession(mac: mac, phoneKey: phoneKey, discovered: { [discovery] in await discovery.addresses(for: id) })
         sessions[id] = session
+        let workspace = MacWorkspace(macID: id, session: session)
+        workspace.gate = gate
+        workspaces[id] = workspace
         // One ordered stream per session: updates reach the model in the order the session sent them.
         let (updates, continuation) = AsyncStream<LinkSession.Update>.makeStream()
         let task = Task { [weak self] in
             await session.observe { continuation.yield($0) }
+            await session.follow(topics: MobileWorkspace.topics)
             if self?.active == true { await session.start() }
             for await update in updates { self?.apply(update, to: id) }
         }
@@ -139,18 +156,48 @@ final class AppModel {
 
     private func endSession(_ id: String) {
         if let session = sessions.removeValue(forKey: id) { Task { await session.stop() } }
+        workspaces[id] = nil
         if let feed = feeds.removeValue(forKey: id) { feed.end.finish(); feed.task.cancel() }
     }
 
     private func apply(_ update: LinkSession.Update, to id: String) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        workspaces[id]?.handle(update)
         switch update {
-        case .state(let state): entries[index].state = state
+        case .state(let state):
+            entries[index].state = state
+            if case .offline = state { checkLocalNetwork(id) }
         case .mac(let mac):
             entries[index].mac = mac
             // Best effort: the Mac sends its addresses again on the next connection.
             try? macStore.save(mac)
-        case .resnapshot, .event, .reconnected: break  // Spaces and terminals arrive with MC-11 and MC-12.
+        case .resnapshot, .event, .reconnected: break  // The Mac's workspace handles these.
+        }
+    }
+
+    // MARK: Navigation
+
+    func workspace(_ id: String) -> MacWorkspace? { workspaces[id] }
+
+    /// Opens a pane's terminal: pushed on iPhone, shown beside the list on iPad. Another terminal open is replaced.
+    func openTerminal(mac: String, pane: String) {
+        var next = path.filter { !$0.isTerminal }
+        if next.first != .mac(mac) { next = [.mac(mac)] }
+        if let space = workspaces[mac]?.model?.pane(pane)?.spaceID, !next.contains(.space(mac: mac, space: space)) { next.append(.space(mac: mac, space: space)) }
+        next.append(.terminal(mac: mac, pane: pane))
+        path = next
+    }
+
+    /// The pane closed on the Mac: back to its space, which says so (MC-11).
+    func terminalClosed(mac: String, notice: String) {
+        workspaces[mac]?.notice = notice
+        path.removeAll(where: \.isTerminal)
+    }
+
+    private func checkLocalNetwork(_ id: String) {
+        Task { [discovery] in
+            let local = await discovery.addresses(for: id)
+            if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].onLocalNetwork = !local.isEmpty }
         }
     }
 

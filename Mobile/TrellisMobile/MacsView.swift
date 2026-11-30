@@ -2,10 +2,10 @@ import SwiftUI
 import TrellisLink
 
 /// The first screen: paired Macs (docs/features/mobile-connect.md, "What the app shows"), each with whether it's reachable
-/// and over which path, in words. The first release pairs one Mac; the list leaves room for more (MC-26).
+/// and over which path, in words. Opening one shows its spaces (MC-11). The first release pairs one Mac; the list leaves
+/// room for more (MC-26). `RootView` holds the navigation.
 struct MacsView: View {
     @Environment(AppModel.self) private var model
-    @State private var path: [String] = []
     @State private var adding = false
     /// The Mac just paired, opened once the Add Mac sheet is gone (MC-9: no further scan).
     @State private var paired: String?
@@ -13,7 +13,7 @@ struct MacsView: View {
     @State private var failure: String?
 
     var body: some View {
-        NavigationStack(path: $path) {
+        Group {
             Group {
                 if model.entries.isEmpty && model.keychainProblem == nil && !model.localNetworkDenied {
                     ContentUnavailableView {
@@ -28,7 +28,6 @@ struct MacsView: View {
                 }
             }
             .navigationTitle("Macs")
-            .navigationDestination(for: String.self) { MacDetailView(id: $0) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -47,7 +46,7 @@ struct MacsView: View {
         .sheet(
             isPresented: $adding,
             onDismiss: {
-                if let paired { path = [paired] }
+                if let paired { model.path = [.mac(paired)] }
                 paired = nil
             }
         ) {
@@ -72,10 +71,18 @@ struct MacsView: View {
             if model.localNetworkDenied { Section { LocalNetworkNotice() } }
             Section {
                 ForEach(model.entries) { entry in
-                    NavigationLink(value: entry.id) { MacRow(entry: entry) }
+                    NavigationLink(value: Route.mac(entry.id)) { MacRow(entry: entry) }
                         .swipeActions { Button("Remove", role: .destructive) { removing = entry } }
                         .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = entry } }
                         .accessibilityAction(named: "Remove") { removing = entry }
+                }
+            }
+            if !model.entries.isEmpty {
+                @Bindable var gate = model.gate
+                Section {
+                    Toggle("Require Face ID to send", isOn: $gate.required)
+                } footer: {
+                    Text("Asks before the first answer, key or message sent each time Trellis comes back to the front.")
                 }
             }
         }
@@ -93,7 +100,7 @@ struct MacRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(LinkWords.name(entry.mac)).font(.headline)
                 Text(LinkWords.state(entry.state)).font(.subheadline)
-                if let detail = LinkWords.detail(entry.state, mac: entry.mac) {
+                if let detail = LinkWords.detail(entry.state, mac: entry.mac, onLocalNetwork: entry.onLocalNetwork) {
                     Text(detail).font(.footnote).foregroundStyle(.secondary)
                 }
             }
