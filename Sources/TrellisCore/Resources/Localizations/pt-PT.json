@@ -1408,6 +1408,7 @@
   "The connection pane could not be prepared.": "Não foi possível preparar o painel de ligação.",
   "The connection was lost.": "A ligação foi perdida.",
   "The cursor stays steady while Reduce Motion is on.": "O cursor fica fixo enquanto Reduzir movimento estiver ativo.",
+  "The device's key isn't valid. Pair it again.": "A chave do dispositivo não é válida. Emparelhe-o novamente.",
   "The directory history file could not be deleted, so its entries will return at the next launch.": "Não foi possível apagar o ficheiro do histórico de diretórios, pelo que as entradas regressam no próximo arranque.",
   "The dock on the window’s edge opens files, git changes, the scratchpad, tasks and agents beside your panes.": "A dock na margem da janela abre os ficheiros, as alterações git, o rascunho, as tarefas e os agentes ao lado dos seus painéis.",
   "The export could not be written. Check the location and try again.": "Não foi possível escrever a exportação. Verifique a localização e tente novamente.",

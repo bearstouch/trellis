@@ -220,7 +220,11 @@ extension MethodCatalogV2 {
                 id("session"), ParamV2("view", .string(values: ["screen", "scrollback", "stream"]), required: true, "What to read."),
                 ParamV2("cursor", .string(maxBytes: 1_024), "stream only: nextCursor from the previous read."),
                 ParamV2("maxBytes", .integer(minimum: 1, maximum: 262_144), "At most this many bytes; default 65536.")
-            ], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")], errors: [.invalidCursor])
+            ], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")], errors: [.invalidCursor]),
+        MethodSpecV2(
+            "session.attachMirror",
+            "Mirror a session: its size, a repaint of the app's current screen with up to 256 KB of scrollback, the modes to restore after it, and the stream cursor taken with them.",
+            params: [id("session")], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")])
     ]
 
     /// The longest `session.execute` wait: the socket answers it out of order, so it holds no other call up.

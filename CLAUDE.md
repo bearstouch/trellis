@@ -60,7 +60,7 @@ Always run format + lint + build + test before committing.
 | `TrellisControl` | Local automation (protocol 2 only): AF_UNIX JSON-RPC server, framing, endpoint/discovery safety, the method catalog (`V2/MethodCatalogV2*`) that drives validation, authorization, MCP tools and CLI help, `DispatcherV2`, projections and the typed event hub (`EventHubV2`). |
 | `TrellisMCP` | Optional MCP server (Streamable HTTP, off by default): TCP listener, HTTP parser, MCP sessions, tool table over `AuthorizingControlHandler`. Settings → Remote Control. |
 | `TrellisApp` | `AppMain.swift`: app entry, menus/commands, launch arguments. |
-| `TrellisLink` | Mobile connect link protocol (FR-MC): pairing code, framing, pairing messages. Foundation only; builds for macOS and iOS and is shared with Trellis Mobile (`Mobile/`, an xcodegen project). |
+| `TrellisLink` | Mobile connect link protocol (FR-MC): pairing code, framing, pairing messages, the Noise channel (`Noise`, `LinkChannel`: XXpsk3 to pair, IK to reconnect, rekeying) and Keychain-held link keys (`LinkIdentity`). Foundation, CryptoKit and Security only; builds for macOS and iOS and is shared with Trellis Mobile (`Mobile/`, an xcodegen project). |
 | `TrellisRelease` | Release manifest checks, user-local CLI link planner, uninstall allow-list, release checklist. |
 | `TrellisCLI` / `TrellisCLIMain` | `trellis-cli` (installed as `trellis`): injected-effect CLI over the control socket; no token argv, no retries. |
 | Tests | `TrellisCoreTests`, `TrellisTerminalTests`, `TrellisUITests`, `TrellisControlTests`, `TrellisMCPTests`, `TrellisCLITests`, `TrellisLinkTests` (XCTest). |

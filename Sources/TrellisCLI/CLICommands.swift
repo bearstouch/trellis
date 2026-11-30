@@ -80,7 +80,8 @@ enum CLICommands {
             "stop": spec("session.stop", ["session"], switches: ["force"], required: ["session"]),
             "input": spec("session.sendInput", ["session", "text", "base64", "mode"], required: ["session"]),
             "execute": spec("session.execute", ["session", "command", "timeout-ms"], switches: ["wait"], required: ["session", "command"]),
-            "output": spec("session.readOutput", ["session", "view", "cursor", "max-bytes"], required: ["session", "view"])
+            "output": spec("session.readOutput", ["session", "view", "cursor", "max-bytes"], required: ["session", "view"]),
+            "mirror": spec("session.attachMirror", ["session"], required: ["session"])
         ],
         "host": [
             "list": spec("host.list", ["query", "tags"]),

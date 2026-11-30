@@ -135,7 +135,8 @@ public enum ResultsV2 {
         }
         view.set("scope", JSONValue.object(scope))
         view.set("createdAt", grant.createdAt)
-        view.set("expiresAt", grant.expiresAt)
+        // A paired device's grant has no expiry date (FR-MC04), so it has no expiresAt.
+        if !grant.isDevice { view.set("expiresAt", grant.expiresAt) }
         return view.json
     }
 }

@@ -436,6 +436,10 @@ final class AutomationV2AgentTests: XCTestCase {
         v.model.receiveAgentEvent(sessionID: session, event: "needs-input")
         let state = try await events.first("agent.state", grant, after: after, since: since)
         XCTAssertEqual(data(state.event)["state"] as? String, "needsInput")
+        // MC-5: the event's `since` is the run's own state-change time, exactly as agent.runs reports it.
+        let runs = try await v.ok("agent.runs", ["state": "needsInput"])
+        let run = try XCTUnwrap((runs["runs"] as? [[String: Any]])?.first { $0["sessionId"] as? String == session.uuidString.lowercased() })
+        XCTAssertEqual(data(state.event)["since"] as? String, try XCTUnwrap(run["since"] as? String))
         v.model.terminals.values.first { $0.sessionID == session }?.requestTermination(force: true)
         let ended = try await events.first("agent.ended", grant, after: after, since: since)
         XCTAssertEqual(data(ended.event)["agentId"] as? String, "echo")

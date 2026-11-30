@@ -211,9 +211,12 @@ extension EventDraftV2 {
         return event
     }
 
-    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?) -> Self {
+    /// `since` is when the run entered `state`, the same instant `agent.runs` reports: a client that answers this state
+    /// change names it exactly with it (`expectedStateSince`, FR-MC14), however late the event was delivered.
+    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, since: Date? = nil) -> Self {
         var data: [String: JSONValue] = ["agentId": .string(agentID), "state": .string(state.rawValue)]
         if let previous { data["previous"] = .string(previous.rawValue) }
+        if let since { data["since"] = .string(ConventionsV2.timestamp(since)) }
         return session("agent.state", ref, data)
     }
 

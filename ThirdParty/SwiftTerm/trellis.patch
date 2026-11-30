@@ -1023,7 +1023,20 @@
          var img = image
 --- a/Sources/SwiftTerm/Buffer.swift
 +++ b/Sources/SwiftTerm/Buffer.swift
-@@ -771,9 +771,64 @@ public final class Buffer {
+@@ -213,6 +213,12 @@ public final class Buffer {
+         get { return _lines }
+     }
+ 
++    /// Trellis: every retained line, oldest first, read-only, for a mirror repaint (MC-6).
++    public var mirrorLineCount: Int { _lines.count }
++    public func mirrorLine(_ index: Int) -> BufferLine? { index >= 0 && index < _lines.count ? _lines[index] : nil }
++    /// The index of the screen's top row in `mirrorLine`.
++    public var mirrorYBase: Int { yBase }
++
+     /// Returns true if any lines in this buffer have images attached
+     public var hasAnyImages: Bool {
+         return _linesWithImagesCount > 0
+@@ -771,9 +777,64 @@ public final class Buffer {
      public var isReflowEnabled: Bool {
          return hasScrollback
      }
@@ -1088,7 +1101,7 @@
          if marginRight > newCols - 1 {
              marginRight = newCols - 1
          }
-@@ -899,6 +954,7 @@ public final class Buffer {
+@@ -899,6 +960,7 @@ public final class Buffer {
          }
          rows = newRows
          cols = newCols
@@ -1096,7 +1109,7 @@
      }
      
      /// Removes the scrollback history (the lines above the visible screen)
-@@ -912,7 +968,8 @@ public final class Buffer {
+@@ -912,7 +974,8 @@ public final class Buffer {
          lines.trimStart (count: amountToTrim)
          yBase = 0
          yDisp = 0
@@ -1106,7 +1119,7 @@
      }
  
      public func changeHistorySize (_ newScrollback: Int?)
-@@ -1135,14 +1192,15 @@ public final class Buffer {
+@@ -1135,14 +1198,15 @@ public final class Buffer {
  
              // If these lines contain the cursor don't touch them, the program will handle fixing up wrapped
              // lines with the cursor
@@ -1124,7 +1137,7 @@
              var srcLineIndex = 1
              var srcCol = 0
              while srcLineIndex < wrappedLines.count {
-@@ -1200,6 +1258,7 @@ public final class Buffer {
+@@ -1200,6 +1264,7 @@ public final class Buffer {
                  toRemove.append (countToRemove)
              }
  
@@ -1132,7 +1145,7 @@
              y += wrappedLines.count - 1
          }
  
-@@ -1366,7 +1425,7 @@ public final class Buffer {
+@@ -1366,7 +1431,7 @@ public final class Buffer {
              // wrapped lines with the cursor
              let absoluteY = yBase + self.y
  
@@ -1141,7 +1154,7 @@
                  continue
              }
  
-@@ -1407,6 +1466,7 @@ public final class Buffer {
+@@ -1407,6 +1472,7 @@ public final class Buffer {
              for line in wrappedLines {
                  line.bidiState = paragraphBidiState
              }
@@ -1595,7 +1608,46 @@
      /**
       * Returns the active buffer (either the normal buffer or the alternative buffer)
       */
-@@ -802,10 +808,17 @@ open class Terminal {
+@@ -400,6 +406,38 @@ open class Terminal {
+     public var isCurrentBufferAlternate: Bool {
+         buffer === altBuffer
+     }
++
++    /// Trellis: the state a mirror needs to repaint this terminal on another device (session.attachMirror, MC-6).
++    /// Read-only; nothing here changes the terminal.
++    public struct MirrorState {
++        /// The normal screen and its scrollback, also while the alternate screen is in use.
++        public let normalBuffer: Buffer
++        /// The pen: the attribute the next printed character gets.
++        public let attribute: Attribute
++        public let cursorHidden: Bool
++        public let applicationKeypad: Bool
++        public let originMode: Bool
++        public let wraparound: Bool
++        public let insertMode: Bool
++        public let reverseWraparound: Bool
++        public let sendFocus: Bool
++        /// The DEC private mode that selected the mouse encoding (1005, 1006, 1015, 1016); nil for the default.
++        public let mouseEncodingMode: Int?
++    }
++
++    public var mirrorState: MirrorState {
++        let encoding: Int? =
++            switch mouseProtocol {
++            case .x10: nil
++            case .utf8: 1005
++            case .sgr: 1006
++            case .urxvt: 1015
++            case .sgrPixel: 1016
++            }
++        return MirrorState(
++            normalBuffer: normalBuffer, attribute: curAttr, cursorHidden: cursorHidden, applicationKeypad: applicationKeypad, originMode: originMode,
++            wraparound: wraparound, insertMode: insertMode, reverseWraparound: reverseWraparound, sendFocus: sendFocus, mouseEncodingMode: encoding)
++    }
+     
+     // Whether the terminal is operating in application keypad mode
+     var applicationKeypad : Bool = false
+@@ -802,10 +840,17 @@ open class Terminal {
      /// to call the `installColors` method on `TerminalView`, which will
      /// both call this method, and update the display appropriately.
      ///
@@ -1615,7 +1667,7 @@
          if colors.count != 16 {
              return
          }
-@@ -1099,11 +1112,14 @@ open class Terminal {
+@@ -1099,11 +1144,14 @@ open class Terminal {
              data = []
          }
          
@@ -1633,7 +1685,7 @@
          }
          
          func unhook ()
-@@ -1180,6 +1196,13 @@ open class Terminal {
+@@ -1180,6 +1228,13 @@ open class Terminal {
      {
          parser.oscHandlers [code] = handler
      }
@@ -1647,7 +1699,7 @@
      
      func cmdSet8BitControls ()
      {
-@@ -1601,6 +1624,15 @@ open class Terminal {
+@@ -1601,6 +1656,15 @@ open class Terminal {
          return character (for: charData.code)
      }
  
@@ -1663,7 +1715,7 @@
      public func makeCharData (attribute: Attribute, code: Int32, size: Int8 = 1) -> CharData
      {
          return CharData (attribute: attribute, code: code, size: size)
-@@ -2737,7 +2769,9 @@ open class Terminal {
+@@ -2737,7 +2801,9 @@ open class Terminal {
          return true
      }
  
@@ -1674,7 +1726,7 @@
          guard let text = String(bytes: data, encoding: .ascii) else {
              return nil
          }
-@@ -3696,7 +3730,7 @@ open class Terminal {
+@@ -3696,7 +3762,7 @@ open class Terminal {
              
              for row in buffer.scrollTop...buffer.scrollBottom {
                  let line = buffer.lines [row+buffer.yBase]
@@ -1683,7 +1735,7 @@
                  line.isWrapped = false
              }
              return
-@@ -4821,6 +4855,7 @@ open class Terminal {
+@@ -4821,6 +4887,7 @@ open class Terminal {
          var bg = curAttr.bg
          var underlineStyle = curAttr.underlineStyle
          var underlineColor = curAttr.underlineColor
@@ -1691,7 +1743,7 @@
          let def = CharData.defaultAttr
  
          var i = 0
-@@ -4997,6 +5032,7 @@ open class Terminal {
+@@ -4997,6 +5064,7 @@ open class Terminal {
                  bg = def.bg
                  underlineStyle = def.underlineStyle
                  underlineColor = def.underlineColor
@@ -1699,7 +1751,7 @@
              case 1:
                  // bold text
                  style = [style, .bold]
-@@ -5016,8 +5052,8 @@ open class Terminal {
+@@ -5016,8 +5084,8 @@ open class Terminal {
                      style = [style, .underline]
                      underlineStyle = .single
                  }
@@ -1710,7 +1762,7 @@
                  style = [style, .blink]
              case 7:
                  // inverse and positive
-@@ -5099,6 +5135,12 @@ open class Terminal {
+@@ -5099,6 +5167,12 @@ open class Terminal {
              case 59:
                  // reset underline color
                  underlineColor = nil
@@ -1723,7 +1775,7 @@
                  
              default:
                  print ("Unknown SGR attribute: \(p) \(pars)")
-@@ -5109,7 +5151,8 @@ open class Terminal {
+@@ -5109,7 +5183,8 @@ open class Terminal {
                              bg: bg,
                              style: style,
                              underlineStyle: underlineStyle,
@@ -1733,7 +1785,7 @@
      }
  
      //
-@@ -6440,7 +6483,7 @@ open class Terminal {
+@@ -6440,7 +6515,7 @@ open class Terminal {
          for y in buffer.scrollTop...buffer.scrollBottom {
              let line = buffer.lines [buffer.yBase + y]
              if back {
@@ -1742,7 +1794,7 @@
              } else {
                  line.deleteCells(pos: at, n: 1, rightMargin: marginMode ? buffer.marginRight : cols-1, fillData: buffer.getNullCell(attribute: eraseAttr()))
              }
-@@ -7204,6 +7247,13 @@ open class Terminal {
+@@ -7204,6 +7279,13 @@ open class Terminal {
          return linkMatch(at: location, mode: mode)?.text
      }
  

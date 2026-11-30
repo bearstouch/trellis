@@ -284,6 +284,10 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// Plain text of the visible screen only (no scrollback).
     public var screenText: String { terminalView.screenText }
 
+    /// A repaint of this terminal for a mirror (FR-MC11). Reads the engine only: the size, the PTY and the screen are
+    /// unchanged. Output is fed on the main actor, so a caller there sees the screen and the output journal at one moment.
+    public func mirrorSnapshot() -> TerminalMirrorSnapshot { TerminalMirror.snapshot(of: terminalView.getTerminal()) }
+
     public var historyNotice: String {
         if terminalView.getTerminal().isCurrentBufferAlternate { return "Current screen only · No scrollback" }
         return terminalView.scrollback.historyEvicted ? "Earlier output was evicted" : "Retained output only"

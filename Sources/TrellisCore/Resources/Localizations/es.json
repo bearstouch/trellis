@@ -1408,6 +1408,7 @@
   "The connection pane could not be prepared.": "No se pudo preparar el panel de conexión.",
   "The connection was lost.": "Se perdió la conexión.",
   "The cursor stays steady while Reduce Motion is on.": "El cursor se queda fijo mientras Reducir movimiento está activado.",
+  "The device's key isn't valid. Pair it again.": "La clave del dispositivo no es válida. Vuelve a vincularlo.",
   "The directory history file could not be deleted, so its entries will return at the next launch.": "No se pudo eliminar el archivo del historial de directorios, así que sus entradas volverán la próxima vez que abras Trellis.",
   "The dock on the window’s edge opens files, git changes, the scratchpad, tasks and agents beside your panes.": "El dock del borde de la ventana abre los archivos, los cambios de git, el borrador, las tareas y los agentes junto a tus paneles.",
   "The export could not be written. Check the location and try again.": "No se pudo escribir la exportación. Comprueba la ubicación y vuelve a intentarlo.",

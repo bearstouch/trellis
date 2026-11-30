@@ -88,7 +88,8 @@ enum CLIHelp {
             "stop": Command("--session SESSION [--force]"),
             "input": Command("--session SESSION --text TEXT [--mode MODE]", "--session SESSION --base64 DATA [--mode MODE]"),
             "execute": Command("--session SESSION --command COMMAND [--wait [--timeout-ms N]]"),
-            "output": Command("--session SESSION --view VIEW [--cursor CURSOR] [--max-bytes N]")
+            "output": Command("--session SESSION --view VIEW [--cursor CURSOR] [--max-bytes N]"),
+            "mirror": Command("--session SESSION")
         ],
         "host": [
             "list": Command("[--query TEXT] [--tags TAGS]"),

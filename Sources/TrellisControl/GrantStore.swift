@@ -48,10 +48,15 @@ public struct GrantEdit: Sendable {
     public let change: GrantChange
 }
 
-/// Owner-only, atomically published `grants.json` (schema 2, permissions.md#storage). Revoked and expired grants
-/// remain listed (inactive) so their status stays visible. The actor is the file's single writer.
+/// Owner-only, atomically published `grants.json` (permissions.md#storage). Revoked and expired grants remain listed
+/// (inactive) so their status stays visible. The actor is the file's single writer.
+///
+/// Schema 2 holds token grants only. Schema 3 adds paired-device grants (FR-MC04) and is written only while one exists,
+/// so a Trellis that predates devices still reads a file with none, and treats one with devices as newer: it keeps it
+/// untouched rather than dropping the devices.
 public actor GrantStore {
     public static let schemaVersion = 2
+    public static let deviceSchemaVersion = 3
     /// Records as stored; `createdSpaces` is current in `createdSpaceLedger`, merged into every grant handed out.
     private var records: [AutomationGrant] = []
     private let url: URL?
@@ -78,7 +83,10 @@ public actor GrantStore {
     /// Loads once before the first authentication, so a client connecting during
     /// app startup is never rejected (or rate limited) for an unloaded store.
     public func ensureLoaded() {
-        if !loaded { load() }
+        guard !loaded else { return }
+        load()
+        // After `load` has filled the created-space ledger: a revocation saves every grant with its spaces.
+        revokeUnseenDevices()
     }
 
     /// Reads schema 2, or migrates schema 1 once (backup `grants.json.v1.bak`, then an atomic replace). An unreadable or
@@ -99,8 +107,11 @@ public actor GrantStore {
                 return
             }
             struct Header: Decodable { let schemaVersion: Int }
-            guard try JSONDecoder.grants.decode(Header.self, from: data).schemaVersion == Self.schemaVersion else { throw GrantError.readOnly }
+            let version = try JSONDecoder.grants.decode(Header.self, from: data).schemaVersion
+            guard version == Self.schemaVersion || version == Self.deviceSchemaVersion else { throw GrantError.readOnly }
             records = try JSONDecoder.grants.decode(GrantFile.self, from: data).grants
+            // A schema 2 file never holds devices; one that claims to is from something else.
+            guard version == Self.deviceSchemaVersion || !records.contains(where: \.isDevice) else { throw GrantError.readOnly }
             loadFailed = false
         } catch {
             records = []; loadFailed = true
@@ -153,6 +164,8 @@ public actor GrantStore {
         if let lifetime { try Self.validate(lifetime: lifetime) }
         guard !loadFailed else { throw .readOnly }
         guard let index = records.firstIndex(where: { $0.id == id }), records[index].isActive(at: now()) else { throw .notFound }
+        // A device grant has no expiry date to change (FR-MC04).
+        guard lifetime == nil || !records[index].isDevice else { throw .invalidExpiry }
         let old = merged(records[index])
         guard old.revision == expectedRevision else { throw .conflict }
         let expiresAt = lifetime.map { now().addingTimeInterval($0) } ?? old.expiresAt
@@ -160,7 +173,7 @@ public actor GrantStore {
         let change = GrantChange(from: old, to: settings, expiresAt: expiresAt)
         if change.widens && !confirmedWidening { throw .confirmationRequired }
         var grant = AutomationGrant(
-            id: old.id, tokenHash: old.tokenHash, settings: settings, createdAt: old.createdAt, expiresAt: expiresAt, revision: old.revision + 1,
+            id: old.id, principal: old.principal, settings: settings, createdAt: old.createdAt, expiresAt: expiresAt, revision: old.revision + 1,
             createdSpaces: old.createdSpaces)
         grant.reauthenticateBelow = change.narrows ? grant.revision : old.reauthenticateBelow
         var next = records
@@ -169,11 +182,14 @@ public actor GrantStore {
         return grant
     }
 
-    public func revoke(_ id: UUID) throws(GrantError) {
+    public func revoke(_ id: UUID) throws(GrantError) { try revoke(id, reason: nil) }
+
+    private func revoke(_ id: UUID, reason: GrantRevocationReason?) throws(GrantError) {
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw .notFound }
         guard records[index].revokedAt == nil else { return }
         var next = records
         next[index].revokedAt = now()
+        next[index].revocationReason = reason
         // Block use immediately, even if the file write then fails.
         records = next
         secrets.remove(grantID: id)
@@ -201,9 +217,60 @@ public actor GrantStore {
         try apply(next, edit: GrantEdit(old: old, new: grant, change: change))
     }
 
-    /// Matching active grant for a presented token, if any.
+    /// Matching active grant for a presented token, if any. Device grants have no token and never match.
     public func activeGrant(token: String) -> AutomationGrant? {
-        records.first { GrantToken.matches(token, hash: $0.tokenHash) && $0.isActive(at: now()) }.map(merged)
+        records.first { grant in grant.tokenHash.map { GrantToken.matches(token, hash: $0) } == true && grant.isActive(at: now()) }.map(merged)
+    }
+
+    // MARK: Devices (FR-MC04)
+
+    /// Saves a paired device's grant: exactly the permissions' capabilities, the chosen spaces, and every host, project and
+    /// agent (a device's capabilities already bound what it can do with them). The device's earlier grant, if it paired
+    /// before, is revoked: one device key has one grant. Nothing is saved if writing fails.
+    public func createDevice(
+        name: String, publicKey: Data, platform: String?, permissions: DevicePermissions, spaces: SpaceScope, notifications: Bool
+    ) throws(GrantError) -> AutomationGrant {
+        guard publicKey.count == DeviceGrant.publicKeyLength else { throw .invalidKey }
+        let settings = try Self.validated(GrantSettings(name: name, capabilities: permissions.capabilities, scope: GrantScope(spaces: spaces)))
+        ensureLoaded()
+        guard !loadFailed else { throw .readOnly }
+        let created = now()
+        let device = DeviceGrant(publicKey: publicKey, platform: platform, notifications: notifications, lastSeenAt: created)
+        let grant = AutomationGrant(id: UUID(), principal: .device(device), settings: settings, createdAt: created, expiresAt: .distantFuture)
+        let replaced = records.indices.filter { records[$0].device?.publicKey == publicKey && records[$0].revokedAt == nil }
+        var next = records
+        for index in replaced { next[index].revokedAt = created; next[index].revocationReason = .repaired }
+        try persist(next + [grant])
+        records = next + [grant]
+        for index in replaced { for observer in revocationObservers { observer(records[index].id) } }
+        return grant
+    }
+
+    /// The active grant for a device key that passed the link handshake. Never reachable from the automation socket,
+    /// which authenticates tokens only.
+    public func activeGrant(deviceKey: Data) -> AutomationGrant? {
+        revokeUnseenDevices()
+        return records.first { $0.device?.publicKey == deviceKey && $0.isActive(at: now()) }.map(merged)
+    }
+
+    /// Records that a device connected (Settings → Devices shows when and over which path). Best effort: a failed write
+    /// keeps the new time in memory for the next one.
+    public func recordSeen(_ id: UUID, path: DevicePath?) {
+        guard let index = records.firstIndex(where: { $0.id == id }), case .device(var device) = records[index].principal, records[index].isActive(at: now()) else { return }
+        device.lastSeenAt = now(); device.lastPath = path ?? device.lastPath
+        var next = records
+        next[index] = next[index].replacingPrincipal(.device(device))
+        records = next
+        try? persist(next)
+    }
+
+    /// Revokes every device not seen for `DeviceGrant.unseenLimit`, saying why (Settings → Devices shows it).
+    public func revokeUnseenDevices() {
+        let at = now()
+        for grant in records where grant.revokedAt == nil {
+            guard let device = grant.device, at >= device.unseenDeadline else { continue }
+            try? revoke(grant.id, reason: .unseen)
+        }
     }
 
     public func activeGrant(id: UUID) -> AutomationGrant? { records.first { $0.id == id && $0.isActive(at: now()) }.map(merged) }
@@ -267,7 +334,8 @@ public actor GrantStore {
         guard !loadFailed else { throw .readOnly }
         guard let url else { return }
         let merged = next.map(merged)
-        guard let data = try? JSONEncoder.grants.encode(GrantFile(schemaVersion: Self.schemaVersion, grants: merged)) else { throw .io }
+        let version = merged.contains(where: \.isDevice) ? Self.deviceSchemaVersion : Self.schemaVersion
+        guard let data = try? JSONEncoder.grants.encode(GrantFile(schemaVersion: version, grants: merged)) else { throw .io }
         if let backup = pendingBackup {
             do { try OwnerOnlyFile.publish(backup, to: url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".v1.bak")) } catch { throw .io }
             pendingBackup = nil
