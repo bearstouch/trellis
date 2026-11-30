@@ -36,6 +36,33 @@ struct StubDomain: ControlDomainV2 {
     func perform(_ call: CallV2) async -> Result<JSONValue, ControlError> { .success(.object(["method": .string(call.spec.name)])) }
 }
 
+/// StubDomain with a running session in its pane, counting what each method ran and calling `onPerform` first (for
+/// example to drop the connection before the answer goes back).
+final class CountingDomain: ControlDomainV2, @unchecked Sendable {
+    let stub = StubDomain()
+    let session = UUID(uuidString: "5A5A5A5A-0000-4000-8000-000000000004")!
+    private let lock = NSLock()
+    private var counts: [String: Int] = [:]
+    private var _onPerform: (@Sendable (String) async -> Void)?
+    var onPerform: (@Sendable (String) async -> Void)? {
+        get { lock.withLock { _onPerform } }
+        set { lock.withLock { _onPerform = newValue } }
+    }
+    func count(_ method: String) -> Int { lock.withLock { counts[method] ?? 0 } }
+    func snapshot() async -> WorkspaceSnapshot {
+        var snapshot = await stub.snapshot()
+        snapshot.panes[stub.pane] = WorkspacePane(id: stub.pane, tabID: stub.tab, sessionID: session)
+        return snapshot
+    }
+    func host(_ id: UUID) async -> SavedHost? { nil }
+    func revision(of subject: RevisionSubjectV2) async -> UInt64? { nil }
+    func perform(_ call: CallV2) async -> Result<JSONValue, ControlError> {
+        lock.withLock { counts[call.spec.name, default: 0] += 1 }
+        if let hook = onPerform { await hook(call.spec.name) }
+        return .success(.object(["method": .string(call.spec.name), "runs": .number(Double(count(call.spec.name)))]))
+    }
+}
+
 final class RecordingAdvertiser: LinkAdvertising, @unchecked Sendable {
     private let lock = NSLock()
     private var _advertised: (port: UInt16, keyHash: String)?
@@ -92,11 +119,11 @@ final class LinkHarness: @unchecked Sendable {
     /// What each pairing request is answered with; nil leaves it waiting.
     var answer: PairingDecision? = .allow(permissions: .defaults, spaces: .all, notifications: true)
 
-    init(limits: LinkServer.Limits = LinkServer.Limits(), allowLoopbackAsTailnet: Bool = true) {
+    init(limits: LinkServer.Limits = LinkServer.Limits(), allowLoopbackAsTailnet: Bool = true, domain: any ControlDomainV2 = StubDomain()) {
         let clock = clock
         store = GrantStore(url: nil, secrets: NoSecrets(), now: { clock.now })
         hub = EventHubV2(instanceID: instanceID, grants: store, now: { clock.now }, coalesceWindow: .milliseconds(1))
-        handler = AuthorizingControlHandler(grants: store, domain: StubDomain(), events: hub)
+        handler = AuthorizingControlHandler(grants: store, domain: domain, events: hub)
         let key = macKey
         let anyPeer: @Sendable (DevicePath, IPAddressLiteral?) -> Bool = { _, _ in true }
         server = LinkServer(

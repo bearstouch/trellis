@@ -206,7 +206,7 @@ private struct AgentBar: View {
     private func send(_ answer: MobileAction.Answer, text: String? = nil) {
         busy = true
         Task {
-            let failure = await mirror.answer(answer, text: text)
+            let failure = await mirror.answer(answer, text: text, stateSince: agent.stateSince)
             mirror.notice = failure
             if failure == nil, answer == .reply { reply = "" }
             busy = false

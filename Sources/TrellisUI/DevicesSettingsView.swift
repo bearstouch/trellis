@@ -96,6 +96,11 @@ struct DevicesSettingsView: View {
                     help: portValid ? L("The same port on every network. Keep it fixed so saved addresses keep working.") : L("Use a port from 1024 to 65535."),
                     helpColor: portValid ? nil : model.themeColor(.warning))
             }
+            Toggle(isOn: Binding(get: { model.mobileLink.keepAwakeWhileAgentsWork }, set: { value in _ = settings { $0.keepAwakeWhileAgentsWork = value } })) {
+                SettingsLabel(
+                    L("Keep this Mac awake while agents run"),
+                    help: L("While an agent is working, this Mac doesn't go to sleep when idle, so your phone can still reach it. Closing the lid still sleeps it."))
+            }
             if let error = devices.status.keyError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(model.themeColor(.warning))
             }

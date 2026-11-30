@@ -269,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        control.stop(); mcp.stop(); link.server.stop(); model.askpass?.stop(); model.removeScratchpadRunFiles(); model.stopAgentHooks()
+        control.stop(); mcp.stop(); link.server.stop(); model.keepAwake.release(); model.askpass?.stop(); model.removeScratchpadRunFiles(); model.stopAgentHooks()
         // While Trellis is closed another program could take the port, so the tailnet entry goes too.
         if let sharing { Self.wait(seconds: 3) { await sharing.shutdown() } }
     }

@@ -256,9 +256,11 @@ public final class AppWorkspaceModel: ObservableObject {
     public func applyMobileLink(_ settings: MobileLinkSettings) -> Bool {
         guard settings.isValid else { return false }
         guard settings != mobileLink else { return true }
+        let previous = mobileLink
         mobileLink = settings
         scheduleWorkspaceSave()
-        onMobileLinkSettingsChanged?(settings)
+        updateKeepAwake()
+        if settings.movesListeners(from: previous) { onMobileLinkSettingsChanged?(settings) }
         return true
     }
 
@@ -429,11 +431,14 @@ public final class AppWorkspaceModel: ObservableObject {
         didSet {
             guard agentStates != oldValue else { return }
             noteAgentStateTimes(from: oldValue)
+            updateKeepAwake()
             if onLiveEvents != nil { liveAgentsChanged(from: oldValue) }
         }
     }
     /// When each pane's agent entered its current state (an agent run's `since`); runtime only.
     var agentStateSince: [UUID: Date] = [:]
+    /// Keeps the Mac awake while an agent works, when asked (MC-24); injected so tests see each begin and end.
+    public var keepAwake = KeepAwake()
     /// FR-AG07: whether each agent is on this Mac's login PATH, by agent ID; only ever from a check.
     @Published public internal(set) var agentAvailability: [String: AgentAvailability] = [:] {
         didSet { if onLiveEvents != nil, agentAvailability != oldValue { liveAvailabilityChanged(from: oldValue) } }
@@ -900,6 +905,7 @@ public final class AppWorkspaceModel: ObservableObject {
         appearance = restored.settings.appearance
         remoteControl = restored.settings.remoteControl
         mobileLink = restored.settings.mobileLink
+        updateKeepAwake()
         keepSessionsRunning = restored.settings.keepSessionsRunning
         sessionDefaultNoticePending = restored.settings.sessionDefaultNoticePending
         restoreScrollback = restored.settings.restoreScrollback

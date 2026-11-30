@@ -97,7 +97,7 @@ enum CLICommands {
             "runs": spec("agent.runs", ["space", "state"]),
             "start": spec("agent.start", agentPlacement.union(["agent", "directory"]), switches: ["resume"], required: ["agent"]),
             "restart": spec("agent.restart", ["session"], switches: ["resume"], required: ["session"]),
-            "respond": spec("agent.respond", ["session", "action", "text", "expected-state"], required: ["session", "action"]),
+            "respond": spec("agent.respond", ["session", "action", "text", "expected-state", "expected-state-since"], required: ["session", "action"]),
             "install": spec("agent.install", agentPlacement.union(["agent"]), required: ["agent"])
         ],
         "remote": [

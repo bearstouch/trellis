@@ -121,17 +121,29 @@ public actor LinkSession {
         await connection?.notify(method, params)
     }
 
-    /// A mutating call carrying `idempotencyKey`, sent again once if the connection is lost before the answer and a new one
-    /// opens within `window` (a path change, FR-MC08). The Mac runs a repeated key once, so input is never typed twice.
+    /// A mutating call carrying `idempotencyKey`, sent again if the connection is lost before the answer and a new one opens
+    /// within `window` (a path change, FR-MC08). The Mac runs a repeated key once, so input is never typed twice; while
+    /// that first run is still going, the resend is answered CONFLICT and asked again until the window ends.
     public func callIdempotent(_ method: String, _ params: [String: LinkJSON], window: TimeInterval = 8) async throws(LinkRPCError) -> LinkJSON {
         guard params["idempotencyKey"]?.string?.isEmpty == false else { throw .malformed }
         // No connection when asked: fail at once. Only a call the connection was lost under waits for the next one.
-        guard connection != nil else { throw .connectionLost }
+        guard let first = connection else { throw .connectionLost }
         do {
-            return try await call(method, params)
+            return try await first.call(method, params)
         } catch .connectionLost {
-            guard await waitForConnection(window) else { throw .connectionLost }
-            return try await call(method, params)
+            let deadline = clock.now().addingTimeInterval(window)
+            // The lost connection may not have reported its end yet: wait for another one.
+            guard await waitForConnection(window, replacing: first) else { throw .connectionLost }
+            // The identical request again, so CONFLICT can only mean the Mac's first run hasn't finished yet: ask again for
+            // its answer rather than say "not sent" about input that may have been typed.
+            while true {
+                do {
+                    return try await call(method, params)
+                } catch .server(let code, let message) where code == "CONFLICT" {
+                    guard clock.now() < deadline, !Task.isCancelled else { throw .server(code: code, message: message) }
+                    try? await clock.sleep(0.1)
+                }
+            }
         }
     }
 
@@ -326,11 +338,19 @@ public actor LinkSession {
 
     // MARK: Helpers
 
-    private func waitForConnection(_ window: TimeInterval) async -> Bool {
-        if connection != nil { return true }
+    private func waitForConnection(_ window: TimeInterval, replacing lost: LinkRPCConnection) async -> Bool {
+        // Checking `isClosed` suspends: a new connection installed meanwhile must not be missed, so look again.
+        var current = connection
+        while let candidate = current, candidate !== lost {
+            if await !candidate.isClosed { return true }
+            guard connection !== candidate else { break }
+            current = connection
+        }
         guard running else { return false }
         let timer = Task { [clock] in
             try? await clock.sleep(window)
+            // Cancelled once its waiter was answered: don't end another caller's wait early.
+            guard !Task.isCancelled else { return }
             self.resolveWaiters(false)
         }
         defer { timer.cancel() }

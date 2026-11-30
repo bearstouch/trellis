@@ -40,6 +40,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bearstouch.trellis.mobile
         PRODUCT_NAME: TrellisMobile
+        # Assets.xcassets: one 1024 px opaque, full-bleed icon from Design/AppIcon/Trellis-iOS.svg; iOS rounds the corners.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Trellis

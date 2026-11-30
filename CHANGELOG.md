@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Following a phone's mirror (Mobile connect):** output sent to a paired phone goes in batches at most every 50 ms; a session more than 1 MB behind what the phone acknowledged is stopped with a gap until the phone attaches again, so a busy build log never clogs the link or delays other events (MC-27). Trellis Mobile, still unreleased, gains its Spaces, Space and Terminal screens: agents that need you first, live terminals at the Mac's size, the agent bar (**Approve**, **Reject**, **Reply**), the key bar and a composer, an offline banner, **Require Face ID to send**, and a split view on iPad (MC-11 to MC-16).
 - **`session.resized` event:** the `session` topic reports when the app's terminal for a session gets a new grid (`columns`, `rows`), so a mirror can attach again at the new size ([Events](docs/api/events.md)).
 - **`agent.state` says when:** the event now carries `since`, when the run entered its state, the same time `agent.runs` reports (MC-5).
+- **`agent.respond` answers one prompt:** `expectedStateSince` (`trellis agent respond --expected-state-since`) takes a run's `since`; if the agent changed state after it, even to a newer prompt that also needs you, the answer is refused with `INVALID_STATE` and nothing is typed. Trellis Mobile's agent bar sends it (MC-5, FR-MC14).
+- **Keep this Mac awake while agents run (Settings → Devices):** off by default; when on, Trellis prevents idle sleep while an agent pane is working, so a phone can still reach the Mac. Closing the lid still sleeps it (MC-24).
 
 ### Changed
 

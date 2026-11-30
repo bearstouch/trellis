@@ -160,9 +160,11 @@ public enum MobileAction {
         ["id": .string(session), "text": .string(text), "mode": .string("paste"), "idempotencyKey": .string(key)]
     }
 
-    /// `agent.respond` for the agent bar: only while the agent needs you (MC-14).
-    public static func respond(session: String, _ answer: Answer, text: String? = nil, key: String = UUID().uuidString) -> [String: LinkJSON] {
+    /// `agent.respond` for the agent bar: only while the agent needs you (MC-14), and with `stateSince`, only for the
+    /// prompt the phone showed, not a newer one (MC-5).
+    public static func respond(session: String, _ answer: Answer, text: String? = nil, stateSince: String? = nil, key: String = UUID().uuidString) -> [String: LinkJSON] {
         var params: [String: LinkJSON] = ["sessionId": .string(session), "action": .string(answer.rawValue), "expectedState": .string("needsInput"), "idempotencyKey": .string(key)]
+        if let stateSince { params["expectedStateSince"] = .string(stateSince) }
         if answer == .reply, let text { params["text"] = .string(text) }
         return params
     }
