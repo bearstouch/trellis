@@ -13,6 +13,7 @@ All tests use XCTest (`swift test`). The suite has about 310 tests and runs in r
 | `TrellisControlTests` | Framing, endpoint safety, authorization, events, fuzzing | `ControlProtocolTests`, `GrantAuthorizationTests`, `EventHubTests`, `BoundaryFuzzTests` |
 | `TrellisCLITests` | Argument parsing, exit codes, launch behavior | `CLITests` |
 | `TrellisReleaseTests` | Release manifest, CLI link planner, uninstall plan | `ReleaseTests` |
+| `TrellisLinkTests` | Mobile connect pairing codes, link framing and limits, pairing messages, the library's portability and where SwiftTerm is imported | `PairingCodeTests`, `LinkFramingTests`, `LinkPortabilityTests` |
 
 ## Conventions
 

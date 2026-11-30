@@ -9,3 +9,4 @@ site/
 .venv-docs/
 __pycache__/
 site-public/
+Mobile/*.xcodeproj/
