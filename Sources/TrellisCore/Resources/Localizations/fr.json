@@ -1408,6 +1408,7 @@
   "The connection pane could not be prepared.": "Impossible de préparer le panneau de connexion.",
   "The connection was lost.": "La connexion a été perdue.",
   "The cursor stays steady while Reduce Motion is on.": "Le curseur reste fixe tant que Réduire les animations est activé.",
+  "The device's key isn't valid. Pair it again.": "La clé de l’appareil n’est pas valide. Associez-le à nouveau.",
   "The directory history file could not be deleted, so its entries will return at the next launch.": "Impossible de supprimer le fichier d’historique des répertoires : ses entrées reviendront au prochain lancement.",
   "The dock on the window’s edge opens files, git changes, the scratchpad, tasks and agents beside your panes.": "Le dock au bord de la fenêtre ouvre les fichiers, les modifications git, le bloc-notes, les tâches et les agents à côté de vos panneaux.",
   "The export could not be written. Check the location and try again.": "Impossible d’écrire l’export. Vérifiez l’emplacement, puis réessayez.",

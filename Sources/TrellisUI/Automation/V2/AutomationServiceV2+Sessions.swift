@@ -63,6 +63,7 @@ extension AutomationServiceV2 {
             }
             return try await executeAndWait(id, data, timeoutMs: try wait.optionalInteger("timeoutMs") ?? 30_000)
         case "session.readOutput": return try readOutput(call)
+        case "session.attachMirror": return try attachMirror(call)
         default: throw ControlError.methodNotFound
         }
     }
@@ -262,6 +263,21 @@ extension AutomationServiceV2 {
     }
 
     // MARK: Output
+
+    /// FR-MC11: the repaint and the cursor come from one synchronous read on the main actor, where the terminal is fed and
+    /// the journal appended in the same callback, so no byte falls between them or is in both. Nothing is resized.
+    @MainActor private func attachMirror(_ call: CallV2) throws -> JSONValue {
+        let sessionID = try call.params.uuid("id")
+        guard let terminal = model.terminals.values.first(where: { $0.sessionID == sessionID }) else { throw Self.notFound }
+        try requireRemoteHostAccess(sessionID, call)
+        let snapshot = terminal.mirrorSnapshot()
+        let offset = model.outputJournal.end(session: sessionID)
+        return .object([
+            "columns": .number(Double(snapshot.columns)), "rows": .number(Double(snapshot.rows)), "repaint": .string(snapshot.repaint.base64EncodedString()),
+            "modes": .string(snapshot.modes.base64EncodedString()), "scrollbackTruncated": .bool(snapshot.scrollbackTruncated),
+            "cursor": .string(OutputCursor(instanceID: instanceID, sessionID: sessionID, offset: offset).token), "capturedAt": .string(ConventionsV2.timestamp(Date()))
+        ])
+    }
 
     /// Screen and scrollback are plain-text snapshots; stream returns exact raw PTY bytes from the bounded journal with a
     /// cursor bound to this session and app instance.

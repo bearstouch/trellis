@@ -117,7 +117,8 @@ final class GrantStorageTests: XCTestCase {
         let schema2 = #"{"schemaVersion":2,"grants":[]}"#
         let unknownCapability = try await grantRecord(capability: "future.capability"), plain = try await grantRecord(capability: "workspace.read")
         let cases = [
-            ("newer", #"{"schemaVersion":3,"grants":[]}"#), ("corrupt", "{not json"), ("no schema", #"{"grants":[]}"#),
+            // Schema 3 (paired devices, FR-MC04) is current; 4 is newer.
+            ("newer", #"{"schemaVersion":4,"grants":[]}"#), ("corrupt", "{not json"), ("no schema", #"{"grants":[]}"#),
             ("unknown capability", schema2.replacingOccurrences(of: "[]", with: unknownCapability)),
             ("unknown scope", schema2.replacingOccurrences(of: "[]", with: plain.replacingOccurrences(of: #""spaces" : "all""#, with: #""spaces" : "mine""#))),
             ("legacy with an unknown capability", legacyFile(scoped: UUID(), host: UUID(), tokens: ("a", "b")).replacingOccurrences(of: "metadata.read", with: "future.capability"))

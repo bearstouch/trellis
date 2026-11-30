@@ -80,6 +80,7 @@ Lookups follow `nextCursor` to the end. A name that matches several resources ex
 | `session input` | `session.sendInput` | `--session (--text T \| --base64 B) [--mode literal\|paste]` |
 | `session execute` | `session.execute` | `--session --command CMD [--wait [--timeout-ms N]]` |
 | `session output` | `session.readOutput` | `--session --view screen\|scrollback\|stream [--cursor C] [--max-bytes N]` |
+| `session mirror` | `session.attachMirror` | `--session` |
 | `agent list` | `agent.list` | `[--machine local\|HOST]` |
 | `agent get` | `agent.get` | `--agent` |
 | `agent runs` | `agent.runs` | `[--space] [--state ready\|working\|needsInput\|done\|error]` |

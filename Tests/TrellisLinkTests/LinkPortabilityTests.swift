@@ -6,12 +6,14 @@ import XCTest
 final class LinkPortabilityTests: XCTestCase {
     private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
+    /// CryptoKit (Noise, MC-2) and Security (the Keychain, MC-3) ship on macOS and iOS; the Linux manifest never builds
+    /// this library.
     func testLinkLibraryImportsOnlyFoundation() throws {
         let files = try swiftFiles(in: "Sources/TrellisLink")
         XCTAssertFalse(files.isEmpty)
         for file in files {
             let imports = try imports(of: file)
-            XCTAssertTrue(imports.isSubset(of: ["Foundation", "FoundationEssentials"]), "\(file.lastPathComponent) imports \(imports.sorted())")
+            XCTAssertTrue(imports.isSubset(of: ["Foundation", "FoundationEssentials", "CryptoKit", "Security"]), "\(file.lastPathComponent) imports \(imports.sorted())")
         }
     }
 

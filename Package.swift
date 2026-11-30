@@ -55,7 +55,7 @@ let package = Package(
         .testTarget(name: "TrellisCLITests", dependencies: ["TrellisCLI", "TrellisControl", "TrellisRelease"]),
         .testTarget(name: "TrellisReleaseTests", dependencies: ["TrellisRelease"]),
         .testTarget(name: "TrellisBrokerTests", dependencies: ["TrellisBroker", "TrellisPOSIX"]),
-        .testTarget(name: "TrellisLinkTests", dependencies: ["TrellisLink"])
+        .testTarget(name: "TrellisLinkTests", dependencies: ["TrellisLink"], exclude: ["Fixtures"])
     ],
     swiftLanguageModes: [.v6]
 )

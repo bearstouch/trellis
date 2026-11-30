@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Mirroring a session (automation API):** `session.attachMirror` (`trellis session mirror`) returns a session's size, a repaint of its current screen with colors and up to 256 KB of scrollback, the modes to restore, and the output cursor taken with them, so a client can show exactly what the pane shows without replaying everything. It needs session.output.read and never resizes the session. Groundwork for Trellis Mobile ([Mobile connect](docs/features/mobile-connect.md), MC-6).
+- **`agent.state` says when:** the event now carries `since`, when the run entered its state, the same time `agent.runs` reports (MC-5).
+
+### Changed
+
+- **`grants.json` schema 3:** written only once a phone or iPad is paired (not possible yet); without one the file stays schema 2, so earlier releases still read it. See [Permissions](docs/api/permissions.md#storage) (MC-4).
+
 ## [1.4.2] - 2026-11-29
 
 Fixes the tab row missing in 1.4.1.

@@ -23,7 +23,7 @@ The stream has its own `sequence` (from 1 per app instance) and a replay ring of
 | `session` | `session.state` (`state`, `previous`), `session.exited` (`state`, `exitCode`), `session.replaced` (restart: `previousId`), `session.launchChanged` (`launch.kind`) | all carry `paneId` | workspace.read |
 | `attention` | `pane.needsInput` (`reason`: `password` or `attention`, or `cleared: true`; a bell is `attention`, FR-T06), `pane.progress` (`state`, `percent?`, or `cleared: true`), `tab.busy` (`busy`) | pane events carry `sessionId` | workspace.read |
 | `shell` | `command.started`, `command.finished` (`exitCode?`, `durationMs`), `folder.changed` (`path`, which needs session.execute) | resource is the session; `paneId` | workspace.read |
-| `agent` | `agent.state` (`state`, `previous`), `agent.settings` (`model?`, `effort?`), `agent.started`, `agent.ended`, `agent.availability` (`status`: installed, missing, checking or unknown; `hostId` for a host) | `agentId`; pane-level ones are about the session and carry `paneId` | workspace.read (+ the host's rules for a host's availability) |
+| `agent` | `agent.state` (`state`, `previous`, `since`: when the run entered `state`, as `agent.runs` reports it), `agent.settings` (`model?`, `effort?`), `agent.started`, `agent.ended`, `agent.availability` (`status`: installed, missing, checking or unknown; `hostId` for a host) | `agentId`; pane-level ones are about the session and carry `paneId` | workspace.read (+ the host's rules for a host's availability) |
 | `remote` | `remote.link` (`state`, `attempt?`, `nextAttemptAt?`, `reason?` for `needsInput` and `disconnected`: a [reason code](resources.md#remote-link-reasons)), `remote.helper` (`status`: current, outdated, missing, unsupported or unknown) | resource is the host | host.read, host in scope at its current connection |
 | `project` | `project.created/updated/deleted` (`revision`, `changed?`), `project.launched` (`spaceId`, `target.kind`, `hostId?`, `folder?`) | — Changes and launches made in the app and through `project.*` alike | project.read, project in scope |
 | `task` | `task.run` (`phase`: submitted, running, finished or cancelled; `exitCode?`, `durationMs?`) | resource is the task ID (`file:<name>` or `detected:<name>`); `paneId`, `sessionId`. Runs started in the app and through `task.run` alike | task.read |
@@ -88,6 +88,15 @@ The journal behind `stream` is an in-memory ring with a global budget of **8 MiB
 ### The output topic
 
 `events.subscribe {topics: ["output"]}` (socket only, needs session.output.read) pushes `session.output` events with `base64`, `cursor`, `nextCursor` and `gap`; they have no `sequence` and aren't replayed. At most 8 MiB of output is in flight to clients at once: output beyond it is dropped, and the session's next output event has `gap: true`; read the missed bytes with `session.readOutput` from the last `nextCursor`. Each connection has a 1 MiB outbound queue, and a client that falls further behind is disconnected.
+
+### Mirroring a session
+
+`session.attachMirror {id}` (FR-MC11, needs session.output.read, and for a remote workspace session its host in scope) answers what a client needs to show the same screen as the app: `columns` and `rows`, `repaint` (base64 escape sequences: a reset, the normal screen with up to 256 KiB of its scrollback, and the alternate screen when one is in use, with colors and attributes), `modes` (the scroll region, cursor, pen, keypad, mouse, focus, bracketed-paste and cursor-visibility modes), `scrollbackTruncated`, and `cursor`, a `stream` cursor. Write `repaint` and then `modes` into a fresh terminal of that size, then the output from `cursor` (`session.readOutput` or the output topic).
+
+- The repaint is generated from the app's own terminal, not replayed from the journal, so a screen a full-screen program drew long ago is still exact. The repaint and the cursor are read at one moment on the main thread, where output is parsed and journaled together, so no byte is missing or drawn twice.
+- Attaching changes nothing: not the session's size, not its PTY, not the session broker's client. When the app's terminal is resized, attach again.
+- The cursor follows the `stream` rules: a gap means output was evicted (attach again), and after an app restart it's `INVALID_CURSOR` (attach again).
+- Not restored: character sets (line drawing), tab stops, OSC 8 hyperlinks, inline images, the window title and the cursor's shape. Programs redraw them as they need them.
 
 Subscriptions and polls aren't a lossless audit log. A correct client detects gaps and resynchronizes (`workspace.get`, then poll or read from there), and never assumes it has seen the complete history (FR-A05).
 

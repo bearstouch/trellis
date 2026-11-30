@@ -98,11 +98,89 @@ public struct GrantSettings: Equatable, Sendable {
     }
 }
 
-/// Grant metadata, stored as a `grants.json` schema 2 record. The token itself is never stored here, only its SHA-256.
+/// Where a paired device last connected from (FR-MC10, shown in Settings → Devices).
+public enum DevicePath: String, Codable, Equatable, Sendable { case local, tailscale, relay }
+
+/// Why a grant was revoked when Trellis did it, not the user.
+public enum GrantRevocationReason: String, Codable, Equatable, Sendable {
+    /// A paired device not seen for `DeviceGrant.unseenLimit` (FR-MC04).
+    case unseen
+    /// The same device paired again; its new grant replaced this one.
+    case repaired
+}
+
+/// A paired phone or iPad (FR-MC04): the device's Curve25519 public key is the credential, proven by the link's Noise
+/// handshake. Only the public key is stored, never a private key or a pairing secret.
+public struct DeviceGrant: Equatable, Sendable {
+    /// A device not seen for this long is revoked (no expiry date otherwise).
+    public static let unseenLimit: TimeInterval = 90 * 86_400
+    public static let publicKeyLength = 32
+
+    public let publicKey: Data
+    /// `iPhone` or `iPad`, as the device said when it paired; shown only.
+    public var platform: String?
+    /// The device setting **Notifications** (phase 2). Not a capability: it gates no method.
+    public var notifications: Bool
+    public var lastSeenAt: Date
+    public var lastPath: DevicePath?
+
+    public init(publicKey: Data, platform: String? = nil, notifications: Bool = true, lastSeenAt: Date, lastPath: DevicePath? = nil) {
+        self.publicKey = publicKey; self.platform = platform; self.notifications = notifications; self.lastSeenAt = lastSeenAt; self.lastPath = lastPath
+    }
+
+    /// When the device is revoked for not being seen.
+    public var unseenDeadline: Date { lastSeenAt.addingTimeInterval(Self.unseenLimit) }
+}
+
+/// What a grant authenticates with: an automation token (by its hash) or a paired device's key.
+public enum GrantPrincipal: Equatable, Sendable {
+    case token(hash: String)
+    case device(DeviceGrant)
+}
+
+/// The Allow sheet's permissions for a paired device (docs/features/mobile-connect.md#pairing), each a set of protocol 2
+/// capabilities. View workspace (`workspace.read`) is always held.
+public struct DevicePermissions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let viewOutput = DevicePermissions(rawValue: 1 << 0)
+    public static let answerAgents = DevicePermissions(rawValue: 1 << 1)
+    public static let typeIntoSessions = DevicePermissions(rawValue: 1 << 2)
+    public static let startAndRestart = DevicePermissions(rawValue: 1 << 3)
+    public static let close = DevicePermissions(rawValue: 1 << 4)
+
+    /// The sheet's defaults: View output, Answer agents and Type into sessions on; Start and restart and Close off.
+    public static let defaults: DevicePermissions = [.viewOutput, .answerAgents, .typeIntoSessions]
+    public static let all: DevicePermissions = [.viewOutput, .answerAgents, .typeIntoSessions, .startAndRestart, .close]
+
+    /// Exactly the capabilities the table names, and never any other.
+    public var capabilities: Set<CapabilityV2> {
+        var set: Set<CapabilityV2> = [.workspaceRead]
+        if contains(.viewOutput) { set.insert(.sessionOutputRead) }
+        if contains(.answerAgents) { set.insert(.agentRespond) }
+        if contains(.typeIntoSessions) { set.insert(.sessionInput) }
+        if contains(.startAndRestart) { set.formUnion([.sessionStart, .agentControl]) }
+        if contains(.close) { set.insert(.sessionClose) }
+        return set
+    }
+
+    /// The permissions a capability set holds in full (for display).
+    public init(capabilities: Set<CapabilityV2>) {
+        self = Self.all.elements.reduce(into: []) { result, permission in
+            if permission.capabilities.isSubset(of: capabilities) { result.insert(permission) }
+        }
+    }
+
+    var elements: [DevicePermissions] { [.viewOutput, .answerAgents, .typeIntoSessions, .startAndRestart, .close] }
+}
+
+/// Grant metadata, stored as a `grants.json` record. A token grant stores only its token's SHA-256; a device grant only
+/// its device's public key.
 public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public var name: String
-    public let tokenHash: String
+    public let principal: GrantPrincipal
     public var preset: GrantPreset
     /// Increases on every edit (permissions.md#editing-grants).
     public var revision: UInt64
@@ -116,8 +194,10 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
     /// grant narrowed to `created` keeps what it made; IDs of closed spaces are pruned and grant nothing anyway.
     public var createdSpaces: Set<UUID>
     public let createdAt: Date
+    /// A token grant's expiry. A device grant has no expiry date (`distantFuture`); it ends when revoked or unseen.
     public var expiresAt: Date
     public var revokedAt: Date?
+    public var revocationReason: GrantRevocationReason?
     /// Connections that authenticated at an older revision must authenticate again. Raised by an edit that narrows the
     /// grant; never stored, since no connection outlives the app.
     public var reauthenticateBelow: UInt64 = 0
@@ -126,15 +206,44 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
         id: UUID, tokenHash: String, settings: GrantSettings, createdAt: Date, expiresAt: Date, revision: UInt64 = 1, createdSpaces: Set<UUID> = [],
         revokedAt: Date? = nil
     ) {
-        self.id = id; name = settings.name; self.tokenHash = tokenHash; preset = settings.preset; self.revision = revision
+        self.init(id: id, principal: .token(hash: tokenHash), settings: settings, createdAt: createdAt, expiresAt: expiresAt, revision: revision, createdSpaces: createdSpaces, revokedAt: revokedAt)
+    }
+
+    public init(
+        id: UUID, principal: GrantPrincipal, settings: GrantSettings, createdAt: Date, expiresAt: Date, revision: UInt64 = 1, createdSpaces: Set<UUID> = [],
+        revokedAt: Date? = nil, revocationReason: GrantRevocationReason? = nil
+    ) {
+        self.id = id; name = settings.name; self.principal = principal; preset = settings.preset; self.revision = revision
         capabilitiesV2 = settings.capabilities; spaceScope = settings.scope.spaces; hostScope = settings.scope.hosts; projectScope = settings.scope.projects
-        agentScope = settings.scope.agents; self.createdSpaces = createdSpaces; self.createdAt = createdAt; self.expiresAt = expiresAt; self.revokedAt = revokedAt
+        agentScope = settings.scope.agents; self.createdSpaces = createdSpaces; self.createdAt = createdAt; self.revokedAt = revokedAt
+        self.revocationReason = revocationReason
+        if case .device = principal { self.expiresAt = .distantFuture } else { self.expiresAt = expiresAt }
     }
 
     public var scope: GrantScope { GrantScope(spaces: spaceScope, projects: projectScope, hosts: hostScope, agents: agentScope) }
     public var settings: GrantSettings { GrantSettings(name: name, preset: preset, capabilities: capabilitiesV2, scope: scope) }
 
-    public func isActive(at now: Date) -> Bool { revokedAt == nil && now < expiresAt }
+    /// The token's hash; nil for a device grant, so no token can ever match one.
+    public var tokenHash: String? { if case .token(let hash) = principal { hash } else { nil } }
+    public var device: DeviceGrant? { if case .device(let device) = principal { device } else { nil } }
+    public var isDevice: Bool { device != nil }
+
+    /// The same grant with another principal (a device's last-seen time changes; nothing else does).
+    func replacingPrincipal(_ principal: GrantPrincipal) -> AutomationGrant {
+        var copy = AutomationGrant(
+            id: id, principal: principal, settings: settings, createdAt: createdAt, expiresAt: expiresAt, revision: revision, createdSpaces: createdSpaces,
+            revokedAt: revokedAt, revocationReason: revocationReason)
+        copy.reauthenticateBelow = reauthenticateBelow
+        return copy
+    }
+
+    /// A device grant is active until revoked, or until it has gone unseen for `DeviceGrant.unseenLimit` (the store then
+    /// records the revocation; until it does, the grant is already inactive).
+    public func isActive(at now: Date) -> Bool {
+        guard revokedAt == nil else { return false }
+        if let device { return now < device.unseenDeadline }
+        return now < expiresAt
+    }
     public func holds(_ capability: CapabilityV2) -> Bool { capabilitiesV2.contains(capability) }
 
     /// Whether the space scope includes this space ID (existence is the caller's check).
@@ -151,8 +260,18 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
 
     // MARK: Schema 2 record
 
-    private enum CodingKeys: String, CodingKey { case id, name, tokenHash, preset, revision, capabilities, scope, createdSpaces, createdAt, expiresAt, revokedAt }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, tokenHash, device, preset, revision, capabilities, scope, createdSpaces, createdAt, expiresAt, revokedAt, revokedReason
+    }
     private enum ScopeKeys: String, CodingKey { case spaces, projects, hosts, agents }
+    /// Schema 3's device record. The key is base64url, as in the pairing code.
+    private struct DeviceRecord: Codable {
+        let publicKey: String
+        let platform: String?
+        let notifications: Bool
+        let lastSeenAt: Date
+        let lastPath: DevicePath?
+    }
     private struct HostRecord: Codable {
         let hostId: UUID
         let connectionRevision: UInt64
@@ -162,7 +281,14 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        tokenHash = try c.decode(String.self, forKey: .tokenHash)
+        if let record = try c.decodeIfPresent(DeviceRecord.self, forKey: .device) {
+            guard let key = Self.base64URL(record.publicKey), key.count == DeviceGrant.publicKeyLength else {
+                throw DecodingError.dataCorruptedError(forKey: .device, in: c, debugDescription: "Not a device key")
+            }
+            principal = .device(DeviceGrant(publicKey: key, platform: record.platform, notifications: record.notifications, lastSeenAt: record.lastSeenAt, lastPath: record.lastPath))
+        } else {
+            principal = .token(hash: try c.decode(String.self, forKey: .tokenHash))
+        }
         preset = try c.decode(GrantPreset.self, forKey: .preset)
         revision = try c.decode(UInt64.self, forKey: .revision)
         // An unknown capability (from a newer build) fails the load, so nothing is overwritten.
@@ -178,15 +304,23 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
         }
         createdSpaces = try c.decodeIfPresent(Set<UUID>.self, forKey: .createdSpaces) ?? []
         createdAt = try c.decode(Date.self, forKey: .createdAt)
-        expiresAt = try c.decode(Date.self, forKey: .expiresAt)
+        if case .token = principal { expiresAt = try c.decode(Date.self, forKey: .expiresAt) } else { expiresAt = .distantFuture }
         revokedAt = try c.decodeIfPresent(Date.self, forKey: .revokedAt)
+        revocationReason = try c.decodeIfPresent(GrantRevocationReason.self, forKey: .revokedReason)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
-        try c.encode(tokenHash, forKey: .tokenHash)
+        switch principal {
+        case .token(let hash): try c.encode(hash, forKey: .tokenHash)
+        case .device(let device):
+            try c.encode(
+                DeviceRecord(
+                    publicKey: Self.base64URL(device.publicKey), platform: device.platform, notifications: device.notifications, lastSeenAt: device.lastSeenAt,
+                    lastPath: device.lastPath), forKey: .device)
+        }
         try c.encode(preset, forKey: .preset)
         try c.encode(revision, forKey: .revision)
         try c.encode(capabilitiesV2.sorted(), forKey: .capabilities)
@@ -213,8 +347,21 @@ public struct AutomationGrant: Codable, Equatable, Identifiable, Sendable {
         }
         if !createdSpaces.isEmpty { try c.encode(Self.sorted(createdSpaces), forKey: .createdSpaces) }
         try c.encode(createdAt, forKey: .createdAt)
-        try c.encode(expiresAt, forKey: .expiresAt)
+        if !isDevice { try c.encode(expiresAt, forKey: .expiresAt) }
         try c.encodeIfPresent(revokedAt, forKey: .revokedAt)
+        try c.encodeIfPresent(revocationReason, forKey: .revokedReason)
+    }
+
+    static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    static func base64URL(_ text: String) -> Data? {
+        guard text.utf8.allSatisfy({ $0 != UInt8(ascii: "=") }) else { return nil }
+        var standard = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        standard += String(repeating: "=", count: (4 - standard.utf8.count % 4) % 4)
+        guard let data = Data(base64Encoded: standard), base64URL(data) == text else { return nil }
+        return data
     }
 
     private static func sorted(_ ids: Set<UUID>) -> [String] { ids.map { $0.uuidString.lowercased() }.sorted() }
@@ -345,6 +492,8 @@ public struct SavedHostApprovalInput: Sendable {
 
 public enum GrantError: Error, Equatable, Sendable {
     case invalidName, noCapabilities, invalidExpiry, notFound, io, secretStore
+    /// A device key that isn't a 32-byte Curve25519 key.
+    case invalidKey
     /// `grants.json` exists but is unreadable or newer; it is preserved, not overwritten.
     case readOnly
     /// The edit widens the grant and wasn't confirmed; nothing changed.

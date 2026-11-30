@@ -33,7 +33,7 @@ flowchart TD
 | `TrellisUI` | SwiftUI and AppKit views, and the bridge between the store, the views and the terminals | `AppWorkspaceModel` (`@MainActor ObservableObject`), `AutomationServiceV2` (`Automation/V2/`, one file per API area), `WorkspaceRootView`, `PaneTreeView`, `HostListModel`, `DiagnosticsExporter`, `PortableTransfer`, settings views |
 | `TrellisApp` | The `Trellis` executable. Wires everything together. | `TrellisMain` (`@main`), `AppDelegate` (menus, shortcuts, termination), `EventForwarder` |
 | `TrellisRelease` | Release-time policy | `ReleaseManifest`, `CLILinkPlanner`, `UninstallPlanner`, `ReleaseChecklist` |
-| `TrellisLink` | The [mobile connect](../features/mobile-connect.md) link protocol, shared by the Mac and Trellis Mobile. Foundation only, built for macOS and iOS. | `PairingCode`, `LinkAddress`, `LinkFrame`, `LinkFrameDecoder`, `LinkMessage`, `LinkMessageAssembler`, `PairingHello`, `DeviceName` |
+| `TrellisLink` | The [mobile connect](../features/mobile-connect.md) link protocol, shared by the Mac and Trellis Mobile. Foundation, CryptoKit and Security only, built for macOS and iOS. | `PairingCode`, `LinkAddress`, `LinkFrame`, `LinkFrameDecoder`, `LinkMessage`, `LinkMessageAssembler`, `PairingHello`, `DeviceName`, `NoiseHandshake`, `LinkInitiator`, `LinkResponder`, `LinkChannel`, `LinkIdentityStore` |
 | `TrellisCLI` / `TrellisCLIMain` | The `trellis-cli` executable, installed as `trellis` | `CLI`, `SocketTransport`, `Resolver`, `CLICommands` |
 
 ## Logical components

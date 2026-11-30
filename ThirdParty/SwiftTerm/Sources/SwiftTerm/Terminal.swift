@@ -406,6 +406,38 @@ open class Terminal {
     public var isCurrentBufferAlternate: Bool {
         buffer === altBuffer
     }
+
+    /// Trellis: the state a mirror needs to repaint this terminal on another device (session.attachMirror, MC-6).
+    /// Read-only; nothing here changes the terminal.
+    public struct MirrorState {
+        /// The normal screen and its scrollback, also while the alternate screen is in use.
+        public let normalBuffer: Buffer
+        /// The pen: the attribute the next printed character gets.
+        public let attribute: Attribute
+        public let cursorHidden: Bool
+        public let applicationKeypad: Bool
+        public let originMode: Bool
+        public let wraparound: Bool
+        public let insertMode: Bool
+        public let reverseWraparound: Bool
+        public let sendFocus: Bool
+        /// The DEC private mode that selected the mouse encoding (1005, 1006, 1015, 1016); nil for the default.
+        public let mouseEncodingMode: Int?
+    }
+
+    public var mirrorState: MirrorState {
+        let encoding: Int? =
+            switch mouseProtocol {
+            case .x10: nil
+            case .utf8: 1005
+            case .sgr: 1006
+            case .urxvt: 1015
+            case .sgrPixel: 1016
+            }
+        return MirrorState(
+            normalBuffer: normalBuffer, attribute: curAttr, cursorHidden: cursorHidden, applicationKeypad: applicationKeypad, originMode: originMode,
+            wraparound: wraparound, insertMode: insertMode, reverseWraparound: reverseWraparound, sendFocus: sendFocus, mouseEncodingMode: encoding)
+    }
     
     // Whether the terminal is operating in application keypad mode
     var applicationKeypad : Bool = false

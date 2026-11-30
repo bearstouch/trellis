@@ -87,7 +87,7 @@ extension AppWorkspaceModel {
                 liveAgentIDs[id] = agent
                 events.append(.agentStarted(ref, agentID: agent))
             }
-            if after.state != (before?.state ?? .ready) { events.append(.agentState(ref, agentID: agent, state: after.state, previous: before?.state ?? .ready)) }
+            if after.state != (before?.state ?? .ready) { events.append(.agentState(ref, agentID: agent, state: after.state, previous: before?.state ?? .ready, since: agentStateSince[id])) }
             if after.settings != before?.settings ?? AgentSettings() { events.append(.agentSettings(ref, agentID: agent, settings: after.settings)) }
         }
         liveAgentIDs = liveAgentIDs.filter { agentStates[$0.key] != nil }

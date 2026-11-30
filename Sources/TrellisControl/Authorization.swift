@@ -192,6 +192,19 @@ public actor AuthorizingControlHandler: ControlHandler {
         return .success(ControlIdentity(connectionID: connectionID, peerUID: geteuid(), grantID: grant.id, grantRevision: grant.revision))
     }
 
+    /// Device authentication for the mobile link (FR-MC04): `deviceKey` is the key the link's Noise handshake proved. It is
+    /// a Swift entry point for the link server only; the automation socket and MCP accept tokens and nothing else, so a
+    /// local process can't present a device key there. Records when and over which path the device was seen.
+    public func authenticate(deviceKey: Data, connectionID: UUID, path: DevicePath?) async -> Result<(ControlIdentity, JSONValue), ControlError> {
+        connections.removeValue(forKey: connectionID)
+        await grants.ensureLoaded()
+        guard let grant = await grants.activeGrant(deviceKey: deviceKey) else { return .failure(.authenticationFailed) }
+        await grants.recordSeen(grant.id, path: path)
+        connections[connectionID] = grant.id
+        let identity = ControlIdentity(connectionID: connectionID, peerUID: geteuid(), grantID: grant.id, grantRevision: grant.revision)
+        return .success((identity, await dispatcher.authenticationResult(grant: grant, connectionID: connectionID)))
+    }
+
     /// The identity's grant while it is still active; nil after expiry, revocation, or a narrowing edit since it
     /// authenticated (as `dispatch` answers AUTH_REQUIRED then).
     public func activeGrant(for identity: ControlIdentity) async -> AutomationGrant? {

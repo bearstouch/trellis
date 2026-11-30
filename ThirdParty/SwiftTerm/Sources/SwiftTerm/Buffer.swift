@@ -213,6 +213,12 @@ public final class Buffer {
         get { return _lines }
     }
 
+    /// Trellis: every retained line, oldest first, read-only, for a mirror repaint (MC-6).
+    public var mirrorLineCount: Int { _lines.count }
+    public func mirrorLine(_ index: Int) -> BufferLine? { index >= 0 && index < _lines.count ? _lines[index] : nil }
+    /// The index of the screen's top row in `mirrorLine`.
+    public var mirrorYBase: Int { yBase }
+
     /// Returns true if any lines in this buffer have images attached
     public var hasAnyImages: Bool {
         return _linesWithImagesCount > 0
