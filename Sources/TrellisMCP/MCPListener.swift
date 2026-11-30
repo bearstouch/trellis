@@ -9,7 +9,7 @@ public enum MCPListenerError: Error, Equatable, Sendable {
     case permissionDenied
     case io(Int32)
 
-    /// Shown in Settings → Remote Control (FR-RC04).
+    /// Shown in Settings → Remote Access (FR-RC04).
     public func message(port: UInt16) -> String {
         switch self {
         case .invalidAddress: "The interface address is not a valid IP address."

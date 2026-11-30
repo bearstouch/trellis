@@ -277,7 +277,7 @@ final class DeviceGrantTests: XCTestCase {
         clock.advance(90 * 86_400)
         expectNil(await store.activeGrant(deviceKey: key))
         let stored = await store.grants.first { $0.id == grant.id }
-        XCTAssertEqual(stored?.revocationReason, .unseen, "Settings → Devices can say why")
+        XCTAssertEqual(stored?.revocationReason, .unseen, "Settings → Remote Access can say why")
         XCTAssertEqual(revoked.ids, [grant.id], "open connections are told, as for any revocation")
         // It's saved, so a relaunch keeps it revoked.
         let reread = GrantStore(url: url, secrets: secrets, now: { [clock] in clock.now })

@@ -959,7 +959,7 @@ struct TrellisMain {
                 grants: grantStore, domain: AutomationServiceV2(model: model, hosts: hosts, projects: projects, instanceID: instanceID), events: events)
             let control = ControlServer(endpoint: ControlEndpoint(stateDirectory: directory), handler: handler, instanceID: instanceID)
             let mcp = MCPServer(handler: handler, serverVersion: AppVersion.bundled ?? "development")
-            // Mobile connect (FR-MC): off until Settings → Devices turns a path on; the link key is read only then (MC-3).
+            // Mobile connect (FR-MC): off until Settings → Remote Access turns a path on; the link key is read only then (MC-3).
             let link = LinkServer(
                 handler: handler, grants: grantStore, instanceID: instanceID,
                 loadKey: { hasPairedDevices in try LinkIdentityStore(keychain: SystemLinkKeychain(policy: .mac)).loadOrCreate(hasPairedPeers: hasPairedDevices) })
@@ -1049,7 +1049,7 @@ struct LinkComponents {
     let devices: DevicesModel
 }
 
-/// Hands the coordinator's status to Settings → Devices, which is made after the coordinator.
+/// Hands the coordinator's status to Settings → Remote Access, which is made after the coordinator.
 @MainActor
 final class LinkStatusRelay: Sendable {
     weak var devices: DevicesModel?

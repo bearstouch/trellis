@@ -4,7 +4,7 @@ import TrellisCore
 import TrellisLink
 import TrellisLinkServer
 
-/// Settings → Devices (FR-MC01, FR-MC05, FR-MC06, FR-MC18): the link's status, pairing, and the paired devices. The
+/// Settings → Remote Access (FR-MC01, FR-MC05, FR-MC06, FR-MC18): the link's status, pairing, and the paired devices. The
 /// listeners themselves belong to the app's `LinkCoordinator`; this model shows and drives them.
 @MainActor
 public final class DevicesModel: ObservableObject {

@@ -7,8 +7,9 @@ import TrellisCore
 import TrellisLink
 import TrellisLinkServer
 
-/// Settings → Devices (FR-MC01, FR-MC05, FR-MC06, FR-MC18): where phones may reach this Mac, pairing, and paired devices.
-struct DevicesSettingsView: View {
+/// Settings → Remote Access, **Phones and tablets** (FR-MC01, FR-MC05, FR-MC06, FR-MC18): where phones may reach this
+/// Mac, pairing, and paired devices. Sections only: `RemoteAccessSettingsView` puts them in its form. Changes apply at once.
+struct PhoneAccessSections: View {
     @ObservedObject var model: AppWorkspaceModel
     @ObservedObject var devices: DevicesModel
     @State private var port = Int(MobileLinkSettings.defaultPort)
@@ -19,34 +20,36 @@ struct DevicesSettingsView: View {
 
     private var portValid: Bool { (1024...65_535).contains(port) }
 
+    init(model: AppWorkspaceModel, devices: DevicesModel) {
+        self.model = model; self.devices = devices
+        _port = State(initialValue: Int(model.mobileLink.port))
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                connections
-                pairedDevices
+        connections
+        pairedDevices
+    }
+
+    /// The sections' sheets and alerts, on one row: a macOS form builds every row up front, so the row lives as long as
+    /// the pane and nothing is presented twice.
+    private func presenting(_ row: some View) -> some View {
+        row
+            .onAppear { Task { await devices.refresh() } }
+            .onChange(of: model.mobileLink) { _, value in port = Int(value.port) }
+            .sheet(isPresented: pairingShown) { PairingSheet(model: model, devices: devices) }
+            .sheet(item: $editing) { grant in DevicePermissionsSheet(devices: devices, grant: grant) { message = $0 } }
+            .alert(L("Change the port?"), isPresented: $confirmingPort) {
+                Button(L("Cancel"), role: .cancel) { port = Int(model.mobileLink.port) }
+                Button(L("Change Port")) { apply(port: UInt16(port)) }
+            } message: {
+                Text(L("Paired phones away from home can't reach this Mac until they connect once on the same network, or pair again."))
             }
-            .settingsFormStyle()
-            SettingsFooter(message: message) {}
-        }
-        .onAppear {
-            port = Int(model.mobileLink.port)
-            Task { await devices.refresh() }
-        }
-        .onChange(of: model.mobileLink) { _, value in port = Int(value.port) }
-        .sheet(isPresented: pairingShown) { PairingSheet(model: model, devices: devices) }
-        .sheet(item: $editing) { grant in DevicePermissionsSheet(devices: devices, grant: grant) { message = $0 } }
-        .alert(L("Change the port?"), isPresented: $confirmingPort) {
-            Button(L("Cancel"), role: .cancel) { port = Int(model.mobileLink.port) }
-            Button(L("Change Port")) { apply(port: UInt16(port)) }
-        } message: {
-            Text(L("Paired phones away from home can't reach this Mac until they connect once on the same network, or pair again."))
-        }
-        .alert(L("Revoke this device?"), isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { grant in
-            Button(L("Cancel"), role: .cancel) {}
-            Button(L("Revoke"), role: .destructive) { Task { message = await devices.revoke(grant) } }
-        } message: { grant in
-            Text(L("“%@” is disconnected now and can't connect again until you pair it again.", grant.name))
-        }
+            .alert(L("Revoke this device?"), isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { grant in
+                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Revoke"), role: .destructive) { Task { message = await devices.revoke(grant) } }
+            } message: { grant in
+                Text(L("“%@” is disconnected now and can't connect again until you pair it again.", grant.name))
+            }
     }
 
     private var pairingShown: Binding<Bool> {
@@ -70,11 +73,12 @@ struct DevicesSettingsView: View {
 
     private var connections: some View {
         Section {
-            Toggle(isOn: Binding(get: { model.mobileLink.allowLocalNetwork }, set: { value in _ = settings { $0.allowLocalNetwork = value } })) {
-                SettingsLabel(
-                    L("Allow on this network"),
-                    help: L("Phones on the same Wi-Fi or Ethernet network find this Mac over Bonjour and connect directly. Only paired devices get in."))
-            }
+            presenting(
+                Toggle(isOn: Binding(get: { model.mobileLink.allowLocalNetwork }, set: { value in _ = settings { $0.allowLocalNetwork = value } })) {
+                    SettingsLabel(
+                        L("Allow on this network"),
+                        help: L("Phones on the same Wi-Fi or Ethernet network find this Mac over Bonjour and connect directly. Only paired devices get in."))
+                })
             statusRow(devices.status.local, tailscale: false)
             Toggle(isOn: Binding(get: { model.mobileLink.allowTailscale }, set: { value in _ = settings { $0.allowTailscale = value } })) {
                 SettingsLabel(
@@ -105,7 +109,7 @@ struct DevicesSettingsView: View {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(model.themeColor(.warning))
             }
         } header: {
-            Text(L("Connections"))
+            Text(L("Phones and tablets"))
         }
     }
 
@@ -132,6 +136,7 @@ struct DevicesSettingsView: View {
                 Text(L("No paired devices.")).foregroundStyle(model.themeColor(.mutedForeground))
             }
             ForEach(devices.devices) { grant in deviceRow(grant) }
+            if let message { SettingsNote(text: message) }
         } header: {
             Text(L("Paired devices"))
         }

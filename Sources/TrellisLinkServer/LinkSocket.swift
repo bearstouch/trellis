@@ -9,11 +9,11 @@ public enum LinkListenerError: Error, Equatable, Sendable {
     case permissionDenied
     case io(Int32)
 
-    /// Shown in Settings → Devices.
+    /// Shown in Settings → Remote Access.
     public var message: String {
         switch self {
         case .invalidAddress: "The address is not a valid IP address."
-        case .addressInUse: "The port is already in use. Choose another port in Settings → Devices."
+        case .addressInUse: "The port is already in use. Choose another port in Settings → Remote Access."
         case .addressUnavailable: "This address is no longer available on this Mac."
         case .permissionDenied: "macOS did not allow listening on this address and port."
         case .io(let code): "The listener could not start (error \(code))."
@@ -21,7 +21,7 @@ public enum LinkListenerError: Error, Equatable, Sendable {
     }
 }
 
-/// A TCP listener bound to one address (never the wildcard), so each switch in Settings → Devices covers exactly its own
+/// A TCP listener bound to one address (never the wildcard), so each switch in Settings → Remote Access covers exactly its own
 /// interfaces (MC-7, MC-28). Accepted sockets go to `accept` with the peer's address; the listener keeps no state about
 /// them.
 final class LinkSocketListener: @unchecked Sendable {

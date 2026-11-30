@@ -98,7 +98,7 @@ public struct GrantSettings: Equatable, Sendable {
     }
 }
 
-/// Where a paired device last connected from (FR-MC10, shown in Settings → Devices).
+/// Where a paired device last connected from (FR-MC10, shown in Settings → Remote Access).
 public enum DevicePath: String, Codable, Equatable, Sendable { case local, tailscale, relay }
 
 /// Why a grant was revoked when Trellis did it, not the user.

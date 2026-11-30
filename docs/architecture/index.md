@@ -34,7 +34,7 @@ flowchart TD
 | `TrellisApp` | The `Trellis` executable. Wires everything together. | `TrellisMain` (`@main`), `AppDelegate` (menus, shortcuts, termination), `EventForwarder` |
 | `TrellisRelease` | Release-time policy | `ReleaseManifest`, `CLILinkPlanner`, `UninstallPlanner`, `ReleaseChecklist` |
 | `TrellisLink` | The [mobile connect](../features/mobile-connect.md) link protocol, shared by the Mac and Trellis Mobile, and the phone's side of it. Foundation, CryptoKit, Security and Network only, built for macOS and iOS. | `PairingCode`, `LinkAddress`, `LinkFrame`, `LinkMessage`, `PairingHello`, `PairingResult`, `LinkWelcome`, `DeviceName`, `NoiseHandshake`, `LinkInitiator`, `LinkResponder`, `LinkChannel`, `LinkRefusal`, `LinkIdentityStore`, `LinkConnector`, `PhonePairing`, `LinkRPCConnection`, `LinkSession`, `SavedMacStore` |
-| `TrellisLinkServer` | The Mac's end of mobile connect: listeners on the addresses Settings → Devices allows, pairing, Bonjour, and each device's protocol 2 session over the automation `ControlSession`. | `LinkPlan`, `LinkServer`, `LinkCoordinator`, `BonjourLinkAdvertiser`, `PairingRequest`, `PairingDecision` |
+| `TrellisLinkServer` | The Mac's end of mobile connect: listeners on the addresses Settings → Remote Access allows, pairing, Bonjour, and each device's protocol 2 session over the automation `ControlSession`. | `LinkPlan`, `LinkServer`, `LinkCoordinator`, `BonjourLinkAdvertiser`, `PairingRequest`, `PairingDecision` |
 | `TrellisCLI` / `TrellisCLIMain` | The `trellis-cli` executable, installed as `trellis` | `CLI`, `SocketTransport`, `Resolver`, `CLICommands` |
 
 ## Logical components

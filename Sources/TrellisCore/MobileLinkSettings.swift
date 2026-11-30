@@ -1,6 +1,6 @@
 import Foundation
 
-/// Settings → Devices (FR-MC06, FR-MC18): which networks a phone may reach this Mac on, and the one fixed port. Both
+/// Settings → Remote Access (FR-MC06, FR-MC18): which networks a phone may reach this Mac on, and the one fixed port. Both
 /// switches are off by default; until one is on Trellis opens no listener and advertises nothing.
 public struct MobileLinkSettings: Codable, Equatable, Sendable {
     /// The link's default port (`LinkProtocol.defaultPort`, kept here so Core needn't import the link library).

@@ -1,6 +1,8 @@
 # MCP server (remote control)
 
-Trellis can run a [Model Context Protocol](https://modelcontextprotocol.io) server, so agents such as Claude Code can control it with MCP tools instead of the socket protocol. The server is **off by default**. Turn it on in **Settings → Remote Control**.
+Trellis can run a [Model Context Protocol](https://modelcontextprotocol.io) server, so agents such as Claude Code can control it with MCP tools instead of the socket protocol. The server is **off by default**. Turn it on in **Settings → Remote Access**.
+
+Its settings are the **MCP server** section of Settings → Remote Access, beside the phone settings of [mobile connect](../features/mobile-connect.md). Both can use Tailscale, but each has its own switch and port: sharing the MCP server never lets phones in, and allowing phones never shares the MCP server.
 
 The MCP server is a second transport for the same API ([protocol 2](index.md)), not a second implementation. Each tool runs through the same authorizer (`AuthorizingControlHandler`) and command service as the Unix socket. Grants, capabilities, scopes, idempotency, output limits and error codes all work exactly as they do there.
 
@@ -11,7 +13,7 @@ The code is in `Sources/TrellisMCP`: an HTTP listener, the endpoint, the tools g
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
 | INT-07 | An MCP adapter exposes the control API as tools. It can't expand a grant's permissions, it keeps the output limits, redaction and execution semantics, and it isn't a second automation implementation. | Every catalog method except the socket-only `events.subscribe` and `events.unsubscribe` has exactly one tool, with its input schema and annotations generated from the method's declaration (a test compares them). A tool call goes through `AuthorizingControlHandler.dispatch`, so a missing capability returns `PERMISSION_DENIED` and an out-of-scope ID returns `NOT_FOUND`. `tools/list` shows only tools the grant can use. |
-| FR-RC01 | Settings → Remote Control turns the MCP server on and off. It's off by default, and the setting is saved with the workspace. | A new workspace has no listener. Enabling it and pressing Apply starts the listener, and the choice survives a relaunch. `--no-mcp` and `--fixture` launches never listen. |
+| FR-RC01 | Settings → Remote Access turns the MCP server on and off. It's off by default, and the setting is saved with the workspace. | A new workspace has no listener. Enabling it and pressing Apply starts the listener, and the choice survives a relaunch. `--no-mcp` and `--fixture` launches never listen. |
 | FR-RC02 | The user picks the interface (an IP address) and port. The address must be an IPv4 or IPv6 literal, never a hostname. The port must be 1024–65535. | Invalid values can't be applied and leave the running server unchanged. A saved value that can't be used turns the server off instead of failing the workspace. |
 | FR-RC03 | Choosing anything other than loopback (`127.0.0.0/8`, `::1`) needs an explicit confirmation, which warns that the traffic is plain HTTP. | Applying a LAN or wildcard address shows the warning first. Cancel keeps the previous settings. |
 | FR-RC04 | Settings shows the server status in text: running with its URL, stopped, or not running with a reason. | A port already in use shows "Port N is already in use". Applying new settings always stops the previous listener first. |
@@ -44,7 +46,7 @@ The code is in `Sources/TrellisMCP`: an HTTP listener, the endpoint, the tools g
 ## Connecting a client
 
 1. Create a grant in **Settings → Automation** and copy its token.
-2. Enable the server in **Settings → Remote Control** and press Apply.
+2. Enable the server in **Settings → Remote Access** and press Apply.
 3. Add the server to the client. For Claude Code:
 
 ```sh
@@ -71,7 +73,7 @@ Trellis MCP at 127.0.0.1:7777/mcp
 The Mac needs the Tailscale app, signed in, with MagicDNS and HTTPS certificates turned on for the tailnet (Tailscale admin console → DNS). Trellis only runs the `tailscale` CLI that ships with it: `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, or `tailscale` in `/opt/homebrew/bin` or `/usr/local/bin`. The file must be owned by root or you and not writable by others.
 
 1. **Create one grant per client** in **Settings → Automation**, for example "Claude Code on laptop", "Codex on build server" and "Grok bot". Give each the spaces and capabilities it needs: the **Agent orchestrator** preset lets a client make and manage its own spaces and answer agents without seeing yours; full control of one space is `workspace.read`, `workspace.write`, `session.start`, `session.input`, `session.output.read`, `session.execute` and `session.close` scoped to that space. Separate grants can be revoked one at a time, and their names show which client did what.
-2. In **Settings → Remote Control**, turn on **Enable MCP server** on a loopback interface, turn on **Share over Tailscale**, pick the HTTPS port, and under **Allowed devices** choose the machines your clients run on. Press **Apply** and confirm.
+2. In **Settings → Remote Access**, turn on **Enable MCP server** on a loopback interface, turn on **Share over Tailscale**, pick the HTTPS port, and under **Allowed devices** choose the machines your clients run on. Press **Apply** and confirm.
 3. The status shows **Shared at `https://<mac>.<tailnet>.ts.net:8443/mcp`**. Pick your client under **Copy Client Setup** and paste it on the client machine with that client's token.
 
 Off-the-shelf agents only need the snippet. For Codex, set `TRELLIS_TOKEN` in the environment Codex runs in. Your own bot, whatever model it uses, needs a Streamable HTTP MCP client (for example `streamablehttp_client` from the Python `mcp` SDK): list the tools with `tools/list`, offer them to the model as functions, run each call the model makes with `tools/call`, and send the result back to the model. Every client should:

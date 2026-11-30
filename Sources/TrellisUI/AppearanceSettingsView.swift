@@ -60,7 +60,7 @@ public struct AppSettingsView: View {
                     .padding(.horizontal, 12).padding(.top, 24).padding(.bottom, 12)
                 ForEach(
                     SettingsSection.allCases.filter {
-                        ($0 != .automation || (grants != nil && hosts != nil)) && ($0 != .updates || updates != nil) && ($0 != .devices || devices != nil)
+                        ($0 != .automation || (grants != nil && hosts != nil)) && ($0 != .updates || updates != nil)
                     }
                 ) { section in
                     Button {
@@ -113,10 +113,8 @@ public struct AppSettingsView: View {
                         AgentSettingsView(model: model)
                     case .automation:
                         if let grants, let hosts { AutomationSettingsView(grants: grants, workspace: model, hosts: hosts) }
-                    case .devices:
-                        if let devices { DevicesSettingsView(model: model, devices: devices) }
-                    case .remoteControl:
-                        RemoteControlSettingsView(model: model, showAutomation: grants != nil && hosts != nil ? { selection = .automation } : nil)
+                    case .remoteAccess:
+                        RemoteAccessSettingsView(model: model, devices: devices, showAutomation: grants != nil && hosts != nil ? { selection = .automation } : nil)
                     case .updates:
                         if let updates { UpdateSettingsView(updates: updates) }
                     }
@@ -136,8 +134,7 @@ public struct AppSettingsView: View {
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
     case appearance = "Appearance", sessions = "Sessions", broker = "Session Broker", keyboard = "Keyboard", themes = "Themes", agents = "Agents"
-    case automation = "Automation", devices = "Devices"
-    case remoteControl = "Remote Control", updates = "Updates"
+    case automation = "Automation", remoteAccess = "Remote Access", updates = "Updates"
     var id: Self { self }
     var title: String {
         switch self {
@@ -148,8 +145,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: L("Themes")
         case .agents: L("Agents")
         case .automation: L("Automation")
-        case .devices: L("Devices")
-        case .remoteControl: L("Remote Control")
+        case .remoteAccess: L("Remote Access")
         case .updates: L("Updates")
         }
     }
@@ -162,8 +158,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: .themes
         case .agents: .agents
         case .automation: .automation
-        case .devices: .remote
-        case .remoteControl: .remote
+        case .remoteAccess: .remote
         case .updates: .updates
         }
     }
@@ -183,8 +178,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .themes: L("Browse, preview, and manage your color themes.")
         case .agents: L("The coding agents the Agents view launches, and how they report their state.")
         case .automation: L("Manage access for scripts and agents.")
-        case .devices: L("Pair your iPhone or iPad, and choose where it can reach this Mac.")
-        case .remoteControl: L("Let agents connect over the Model Context Protocol (MCP).")
+        case .remoteAccess: L("Let your iPhone or iPad, and agents over the Model Context Protocol (MCP), reach this Mac.")
         case .updates: L("Check for new versions of Trellis and install them.")
         }
     }

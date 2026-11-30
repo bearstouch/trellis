@@ -116,7 +116,7 @@ Today an `AutomationGrant` requires a `tokenHash` and an `expiresAt`. This story
 - [x] **Given** a local process, **when** it connects to the automation socket with a device's public key, **then** it isn't authenticated: device authentication is reachable only after the link handshake.
 - [x] **Given** the existing automation socket, **when** a peer of another user connects, **then** it is still rejected, and existing token grants keep working unchanged.
 - [x] **Given** a `grants.json` written by an older Trellis, **when** this version loads it, **then** every grant survives, and a file from a newer version is never overwritten. (Schema 2 loads whole and becomes schema 3 only once a device is paired; schema 4 is left untouched. `DeviceGrantTests`, `GrantStorageTests`.)
-- [ ] **Given** a device grant, **when** time passes, **then** it never expires by date, and a device not seen for 90 days is revoked, with Settings → Devices saying so (time injected in tests). (Revocation after 90 days unseen, its reason `unseen` and the revocation observers are done and tested. **Pending**: Settings → Devices showing it, MC-10.)
+- [ ] **Given** a device grant, **when** time passes, **then** it never expires by date, and a device not seen for 90 days is revoked, with Settings → Remote Access saying so (time injected in tests). (Revocation after 90 days unseen, its reason `unseen` and the revocation observers are done and tested. **Pending**: Settings → Remote Access showing it, MC-10.)
 - [x] **Given** a device's capabilities, **when** I read `session.get` through the link, **then** the same field-level rules apply as for an automation grant with those capabilities. (Compared at the projection, where field rules live, for four permission sets; the link itself comes with MC-7.)
 
 ### MC-5: Check agent events for the phone
@@ -189,7 +189,7 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 - [x] **Given** a device on the tailnet that isn't paired, **when** it connects, **then** it gets no workspace data and is refused at the handshake. (The same handshake check on every path.)
 - [x] **Given** **Allow over Tailscale** is turned off, **when** the setting changes, **then** the Tailscale listener stops and connections over Tailscale close, and local connections stay open. (`testTurningAPathOffClosesOnlyThatPathsConnections`.)
 - [x] **Given** many connections or stalled handshakes over Tailscale, **when** they exceed the limits, **then** extra connections are refused and the app stays responsive. (The same limits count every path.)
-- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again. (The confirmation is in Settings → Devices. **Pending**: seen in the running app.)
+- [ ] **Given** I change the port in Settings, **when** I apply it, **then** Trellis asks first, warning that phones away from home can't reach the Mac until they connect once on the local network or pair again. (The confirmation is in Settings → Remote Access. **Pending**: seen in the running app.)
 - [ ] **Given** a real iPhone on mobile data with Tailscale on **(manual)**, **when** I open the Mac, **then** it connects, and the app shows **Tailscale**.
 - [ ] **Given** a tailnet access policy that blocks the phone from the Mac's port **(manual)**, **when** the phone connects, **then** it reports the Mac as unreachable with the Tailscale hint (MC-15), and nothing crashes.
 
@@ -202,7 +202,7 @@ Reuse the Tailscale discovery MCP sharing already has (`Sources/TrellisCore/Tail
 **Acceptance criteria**
 
 - [ ] **Given** **Allow on this network** and **Allow over Tailscale** are both off, **when** I choose **Pair iPhone or iPad…**, **then** Trellis says pairing needs one, offers to turn on either, and shows no code until one is on. (No code without a path (`testNoCodeUntilAPathIsOn`); the sheet offers both switches. **Pending**: seen in the running app.)
-- [ ] **Given** **Settings → Devices**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes. (The code expires after 300 seconds (`LinkPairingTests`); the sheet draws it with Core Image and counts down. **Pending**: seen in the running app.)
+- [ ] **Given** **Settings → Remote Access**, **when** I choose **Pair iPhone or iPad…**, **then** a QR code appears with a visible expiry of five minutes. (The code expires after 300 seconds (`LinkPairingTests`); the sheet draws it with Core Image and counts down. **Pending**: seen in the running app.)
 - [x] **Given** **Allow on this network** is on, **when** the code is made, **then** it holds the Mac's local addresses in `lan`. (`LinkPairingTests`.)
 - [x] **Given** **Allow over Tailscale** is on and Tailscale is running, **when** the code is made, **then** it holds the Mac's MagicDNS name and Tailscale addresses in `ts`. (`LinkPairingTests`.)
 - [x] **Given** a path that is off, **when** the code is made, **then** it holds no address for that path. (`LinkPairingTests`.)
@@ -260,7 +260,7 @@ Each path is its own Noise session, so moving paths means a new connection. The 
 
 **Acceptance criteria**
 
-- [ ] **Given** paired devices, **when** I open **Settings → Devices**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**). (Built, with revocation reasons ("not seen for 90 days"). **Pending**: seen in the running app.)
+- [ ] **Given** paired devices, **when** I open **Settings → Remote Access**, **then** each shows its name, permissions, space scope, when it was last seen and over which path (**Local** or **Tailscale**). (Built, with revocation reasons ("not seen for 90 days"). **Pending**: seen in the running app.)
 - [x] **Given** a connected device, **when** I choose **Revoke**, **then** its connections and subscriptions close within a second. (`testRevokeClosesTheConnectionWithinASecondAndTheNextConnectionIsRefused`, with the app's revocation observer's steps.)
 - [ ] **Given** a revoked device, **when** it tries to connect, **then** it is refused, and the phone says it's no longer paired. (The session ends in `notPaired` and stops retrying until the app comes back to the foreground, since the refusal is unauthenticated; the app shows "No longer paired". **Pending**: seen in the app.)
 - [x] **Given** a revoked device with a request in flight, **when** the revoke lands, **then** the request doesn't take effect afterwards. (`testARequestAfterRevocationDoesNotRun`: the live grant check answers `AUTH_REQUIRED`.)
@@ -465,13 +465,13 @@ Sending the wrong answer to an agent is the most dangerous failure in this featu
 
 **Acceptance criteria**
 
-It is **Keep this Mac awake while agents run** in Settings → Devices, saved with the link settings (`keepAwakeWhileAgentsWork`). It prevents idle sleep only: closing the lid still sleeps the Mac.
+It is **Keep this Mac awake while agents run** in Settings → Remote Access, saved with the link settings (`keepAwakeWhileAgentsWork`). It prevents idle sleep only: closing the lid still sleeps the Mac.
 
 - [x] **Given** the setting, which is off by default, **when** it is off, **then** Trellis holds no system activity for this purpose. (`KeepAwakeTests`, with the activity injected.)
 - [x] **Given** the setting is on and an agent pane is working, **when** I check the system's assertions, **then** Trellis holds an activity. (One activity however many agents work; `testTheRealActivityShowsInTheSystemsAssertions` finds it in `pmset -g assertions`, and gone after.)
 - [x] **Given** no agent pane is working, **when** the last one stops, **then** the activity is released. (Also when its pane closes.)
 - [x] **Given** the setting is turned off or Trellis quits while an agent works, **when** that happens, **then** the activity is released. (Turning it off is tested; on quit, `applicationWillTerminate` releases it, and the system drops it with the process anyway.)
-- [ ] **Given** the toggle in Settings → Devices, **when** I look at it **(manual)**, **then** it reads as above, with its help text. (**Pending**: seen in the running Settings pane.)
+- [ ] **Given** the toggle in Settings → Remote Access, **when** I look at it **(manual)**, **then** it reads as above, with its help text. (**Pending**: seen in the running Settings pane.)
 
 ### MC-25: Live Activity for a working agent
 
