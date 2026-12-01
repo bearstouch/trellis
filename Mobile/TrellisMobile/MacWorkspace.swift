@@ -29,7 +29,8 @@ final class MacWorkspace {
     /// "That tab closed on your Mac." shown once on the space it returned to.
     var notice: String?
 
-    @ObservationIgnored let session: LinkSession
+    /// The Mac: a `LinkSession`, or the on-device `DemoMac`.
+    @ObservationIgnored let session: any MacConnection
     /// **Require Face ID to send**, shared by every Mac.
     @ObservationIgnored var gate: SendGate?
     @ObservationIgnored private var agents: LinkJSON?
@@ -38,7 +39,7 @@ final class MacWorkspace {
     @ObservationIgnored private var again = false
     @ObservationIgnored private var mirrors: [ObjectIdentifier: WeakMirror] = [:]
 
-    init(macID: String, session: LinkSession) { self.macID = macID; self.session = session }
+    init(macID: String, session: any MacConnection) { self.macID = macID; self.session = session }
 
     func handle(_ update: LinkSession.Update) {
         switch update {
@@ -156,7 +157,7 @@ final class MirrorController {
         feed.onInput = { [weak self] bytes in self?.typed(bytes) }
     }
 
-    private var session: LinkSession? { workspace?.session }
+    private var session: (any MacConnection)? { workspace?.session }
 
     // MARK: Attaching
 

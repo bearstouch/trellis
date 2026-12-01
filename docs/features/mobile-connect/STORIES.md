@@ -30,6 +30,7 @@ Epics follow the page's [release phases](../mobile-connect.md#release-phases): p
 | MC-15 | Know when the Mac can't be reached | FR-MC15 | MC-11 | 3 |
 | MC-16 | Use Trellis Mobile on iPad | App behavior | MC-12, MC-14 | 5 |
 | MC-27 | Bound the output sent to the phone | FR-MC17 | MC-6, MC-12 | 5 |
+| MC-30 | Try the app without a Mac (demo) | FR-MC20 | MC-11, MC-12, MC-14 | 3 |
 | **Epic 4** | **Notifications** (phase 2) | | | |
 | MC-29 | A push service that can't read notifications | FR-MC19 | MC-2 | 5 |
 | MC-20 | Register a device for pushes | FR-MC13 | MC-29, MC-9 | 3 |
@@ -374,6 +375,21 @@ Follows the **Spaces** and **Space** screens in the mobile mockups.
 - [x] **Given** one session flooding output, **when** another session or an agent changes, **then** its events still arrive within a second on the same network. (Loopback: `agent.state` arrives within a second during a 3 MB flood; other events never wait in the pacer.)
 - [ ] **Given** a phone in the background with mirrors open, **when** output keeps coming, **then** the Mac's memory for that phone stays bounded and the Mac app stays responsive. (Held output is bounded by 1 MB per subscription and output fills at most half the write queue (`OutputPacerTests`), and the app disconnects in the background. **Pending**: the Mac app watched during it.)
 - [ ] **Given** `yes` running in a pane for a minute, **when** I watch the phone, **then** the app stays responsive and shows the current screen. (**Pending**: on a phone.)
+
+---
+
+### MC-30: Try the app without a Mac (demo)
+
+**Definition.** As someone without Trellis on a Mac yet (or an App Store reviewer), I want to try the app with sample data, so that I can see what it does before pairing.
+
+**Acceptance criteria**
+
+- [x] **Given** the demo, **when** its spaces load, **then** the phone's own model reads them as a Mac's: two spaces, an agent that needs you in **Needs you**, a working agent, a split tab, and every permission. (`DemoMacTests`)
+- [x] **Given** a demo shell, **when** I type and press Return, **then** the text is echoed and answered, and the output joins the repaint exactly through the phone's splicer. (`testTypingInAShellIsEchoedAndJoinsTheRepaintExactly`)
+- [x] **Given** the agent that needs you, **when** I approve, **then** it works and then finishes; **when** I reject, **then** it asks again, and an answer to the older prompt is refused with nothing written. A reply from the composer answers it too. (`DemoMacTests`)
+- [x] **Given** the demo's working agent, **when** its time passes, **then** it finishes once. (`testTheBackgroundAgentFinishesOnce`)
+- [x] **Given** no Mac paired, **when** the **Macs** screen opens, **then** it offers **Try the Demo**, which opens the demo's spaces; the demo row says it is a demo on this device, and **End Demo** removes it without touching the Keychain. (Seen on the iPhone 18 Pro simulator, iOS 27.0, opened with `--demo` and `--demo-terminal`, 2026-11-30.)
+- [ ] **Given** the demo on a device **(manual)**, **when** I approve, reject and reply, **then** the screens update as on a Mac. (**Pending**: tapped through on a device.)
 
 ---
 

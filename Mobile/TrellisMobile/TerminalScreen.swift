@@ -69,7 +69,7 @@ struct TerminalScreen: View {
         if model.workspace(macID)?.model != nil, !permissions.viewOutput {
             ContentUnavailableView(
                 "Output isn't allowed", systemImage: "eye.slash",
-                description: Text("This device may not view output. On your Mac, turn on View output for it in Settings → Devices."))
+                description: Text("This device may not view output. On your Mac, turn on View output for it in Settings → Remote Access."))
         } else if let mirror {
             ZStack {
                 MirrorTerminal(feed: mirror.feed, label: "Terminal, \(pane?.agent?.name ?? tab?.title ?? "pane")")
@@ -174,23 +174,20 @@ private struct AgentBar: View {
     @State private var busy = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: AgentWords.symbol(agent.agentID)).font(.title3).foregroundStyle(.tint).accessibilityHidden(true)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(agent.name).font(.subheadline.weight(.semibold))
-                    Text([AgentWords.state(agent.phase, live: live), live ? AgentWords.duration(since: agent.since, now: context.date) : nil].compactMap { $0 }.joined(separator: " "))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
+        // The answers stay whole words on one line: beside the agent when they fit, under it when they don't (a narrow
+        // iPhone, larger text).
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                info
+                Spacer(minLength: 4)
+                answers
             }
-            Spacer(minLength: 4)
-            if agent.phase == .needsInput, canAnswer {
-                Button("Approve") { send(.approve) }.buttonStyle(.borderedProminent)
-                Button("Reject") { send(.reject) }.buttonStyle(.bordered)
-                Button("Reply") { replying = true }.buttonStyle(.bordered)
+            VStack(alignment: .leading, spacing: 8) {
+                info
+                HStack(spacing: 10) { answers }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!live || busy)
         .padding(.horizontal).padding(.vertical, 8)
         .background(.bar)
@@ -200,6 +197,29 @@ private struct AgentBar: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Sent as one line, then Return, only while the agent still needs you.")
+        }
+    }
+
+    private var info: some View {
+        HStack(spacing: 10) {
+            Image(systemName: AgentWords.symbol(agent.agentID)).font(.title3).foregroundStyle(.tint).accessibilityHidden(true)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(agent.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text([AgentWords.state(agent.phase, live: live), live ? AgentWords.duration(since: agent.since, now: context.date) : nil].compactMap { $0 }.joined(separator: " "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private var answers: some View {
+        if agent.phase == .needsInput, canAnswer {
+            Button("Approve") { send(.approve) }.buttonStyle(.borderedProminent).fixedSize()
+            Button("Reject") { send(.reject) }.buttonStyle(.bordered).fixedSize()
+            Button("Reply") { replying = true }.buttonStyle(.bordered).fixedSize()
         }
     }
 

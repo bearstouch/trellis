@@ -83,7 +83,7 @@ enum LinkWords {
 
     static func code(_ error: PairingCodeError) -> String {
         switch error {
-        case .notTrellisCode: "This isn't a Trellis pairing code. On your Mac, open Settings → Devices and choose Pair iPhone or iPad…"
+        case .notTrellisCode: "This isn't a Trellis pairing code. On your Mac, open Settings → Remote Access and choose Pair iPhone or iPad…"
         case .unsupportedVersion: "This code needs a newer version of Trellis. Update Trellis on this device, then scan again."
         case .expired: "This code expired. Show a new code on your Mac."
         case .noAddress:

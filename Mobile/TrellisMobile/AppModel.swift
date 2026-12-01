@@ -14,6 +14,8 @@ final class AppModel {
         var state: LinkSession.State
         /// Bonjour finds the Mac on this network now; when it doesn't, an unreachable Mac suggests Tailscale (MC-15).
         var onLocalNetwork = false
+        /// **Try the Demo**: sample spaces answered on this device; nothing is saved or sent.
+        var demo = false
         var id: String { mac.id }
     }
 
@@ -37,6 +39,9 @@ final class AppModel {
     @ObservationIgnored private var feeds: [String: (task: Task<Void, Never>, end: AsyncStream<LinkSession.Update>.Continuation)] = [:]
     @ObservationIgnored private var active = false
     @ObservationIgnored private var sawFirstPath = false
+    @ObservationIgnored private var demoMac: DemoMac?
+    /// Paired Macs, without the demo.
+    var paired: [Entry] { entries.filter { !$0.demo } }
 
     init(keychain: any LinkKeychain = SystemLinkKeychain(policy: .phone(accessGroup: nil)), monitorNetwork: Bool = true) {
         macStore = SavedMacStore(keychain: keychain)
@@ -97,7 +102,7 @@ final class AppModel {
     /// The phone's key for a new pairing: the existing one, or a new one when nothing is paired yet.
     func pairingKey() throws(LinkIdentityError) -> NoiseKeyPair {
         if let phoneKey { return phoneKey }
-        let key = try identityStore.loadOrCreate(hasPairedPeers: !entries.isEmpty)
+        let key = try identityStore.loadOrCreate(hasPairedPeers: !paired.isEmpty)
         phoneKey = key
         return key
     }
@@ -115,6 +120,7 @@ final class AppModel {
     /// **Remove** (MC-10): deletes the Mac's record and, with the last Mac, the phone's own key. Returns the failure in words.
     func remove(_ id: String) -> String? {
         guard let entry = entry(id) else { return nil }
+        if entry.demo { endDemo(); return nil }
         let remaining: Int
         do { remaining = try macStore.remove(publicKey: entry.mac.publicKey) } catch { return LinkWords.store(error) }
         entries.removeAll { $0.id == id }
@@ -131,6 +137,39 @@ final class AppModel {
             return "\(LinkWords.name(entry.mac)) was removed, but this device's link key couldn't be deleted. \(LinkWords.identity(error))"
         }
         return nil
+    }
+
+    // MARK: Demo
+
+    /// **Try the Demo**: a Mac answered on this device, listed with the paired ones until it ends or the app quits.
+    /// Returns its ID, to open it.
+    func startDemo() -> String {
+        let id = DemoMac.id
+        guard entry(id) == nil else { return id }
+        let demo = DemoMac()
+        demoMac = demo
+        entries.append(Entry(mac: DemoMac.savedMac, state: .connected(.local), demo: true))
+        let workspace = MacWorkspace(macID: id, session: demo)
+        workspace.gate = gate
+        workspaces[id] = workspace
+        Task { [weak workspace] in
+            await demo.onEvent { params in Task { @MainActor in workspace?.handle(.event(params)) } }
+            await demo.start()
+            workspace?.handle(.reconnected(.local))
+        }
+        return id
+    }
+
+    private func endDemo() {
+        let id = DemoMac.id
+        entries.removeAll { $0.id == id }
+        workspaces[id] = nil
+        demoMac = nil
+        path.removeAll { route in
+            switch route {
+            case .mac(let mac), .macInfo(let mac), .space(let mac, _), .terminal(let mac, _): mac == id
+            }
+        }
     }
 
     // MARK: Sessions
@@ -211,7 +250,7 @@ final class AppModel {
     }
 
     private func updateDiscovery() {
-        if active && (!entries.isEmpty || pairing) { discovery.start(keyHashes: Set(entries.map(\.id))) } else { discovery.stop() }
+        if active && (!paired.isEmpty || pairing) { discovery.start(keyHashes: Set(paired.map(\.id))) } else { discovery.stop() }
     }
 
     private func discovered(_ event: MacDiscovery.Event) {
