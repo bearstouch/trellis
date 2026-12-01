@@ -4,7 +4,7 @@
 
 A native Swift terminal for macOS. "Native calm" chrome (dark by default, or light or following macOS), themed terminal panes in bundled JetBrains Mono, a sidebar of spaces (one per project, plus temporary tabs), renameable tabs per space, and nested splits, plus saved SSH hosts and a local automation API with a `trellis` CLI.
 
-![Trellis with spaces in the sidebar, color-labeled tabs and a terminal session](docs/images/trellis-workspace.png)
+![Trellis with the spaces sidebar collapsed to its icon rail, color-labeled tabs, Claude Code working in a tab and the Changes sidebar listing the files it edited](docs/images/trellis-workspace.png)
 
 ## Features
 
