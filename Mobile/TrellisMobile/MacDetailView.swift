@@ -18,7 +18,7 @@ struct MacDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .removeConfirmation(for: $removing, isLast: model.entries.count == 1) { entry in
+        .removeConfirmation(for: $removing, isLast: model.paired.count == 1) { entry in
             failure = model.remove(entry.id)
             if failure == nil { dismiss() }
         }
@@ -34,18 +34,30 @@ struct MacDetailView: View {
             Section {
                 MacRow(entry: entry)
             }
-            if model.localNetworkDenied { Section { LocalNetworkNotice() } }
-            Section("Connection") {
-                LabeledContent("Last path", value: entry.mac.lastPath.map(LinkWords.path) ?? "None yet")
-                LabeledContent("Local addresses", value: "\(entry.mac.localAddresses.count)")
-                LabeledContent("Tailscale addresses", value: "\(entry.mac.tailscaleAddresses.count)")
-                LabeledContent("Last seen", value: entry.mac.lastSeenAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not since pairing")
-                LabeledContent("Paired", value: entry.mac.pairedAt.formatted(date: .abbreviated, time: .shortened))
-            }
-            Section {
-                Button("Remove Mac", role: .destructive) { removing = entry }
+            if entry.demo {
+                Section {
+                    Text("This demo runs on this device with sample spaces and agents. Answers and typing work within its script. To use your own Mac, pair it with Add Mac.")
+                }
+                Section { Button("End Demo", role: .destructive) { _ = model.remove(entry.id); dismiss() } }
+            } else {
+                paired(entry)
             }
         }
         .navigationTitle(LinkWords.name(entry.mac))
+    }
+
+    @ViewBuilder
+    private func paired(_ entry: AppModel.Entry) -> some View {
+        if model.localNetworkDenied { Section { LocalNetworkNotice() } }
+        Section("Connection") {
+            LabeledContent("Last path", value: entry.mac.lastPath.map(LinkWords.path) ?? "None yet")
+            LabeledContent("Local addresses", value: "\(entry.mac.localAddresses.count)")
+            LabeledContent("Tailscale addresses", value: "\(entry.mac.tailscaleAddresses.count)")
+            LabeledContent("Last seen", value: entry.mac.lastSeenAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not since pairing")
+            LabeledContent("Paired", value: entry.mac.pairedAt.formatted(date: .abbreviated, time: .shortened))
+        }
+        Section {
+            Button("Remove Mac", role: .destructive) { removing = entry }
+        }
     }
 }

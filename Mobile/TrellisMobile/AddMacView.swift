@@ -101,7 +101,7 @@ struct AddMacView: View {
     private var scan: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("On your Mac, open Settings → Devices and choose Pair iPhone or iPad…, then point this device's camera at the code.")
+                Text("On your Mac, open Settings → Remote Access and choose Pair iPhone or iPad…, then point this device's camera at the code.")
                 if model.localNetworkDenied { LocalNetworkNotice() }
                 viewfinder
                 VStack(alignment: .leading, spacing: 8) {
