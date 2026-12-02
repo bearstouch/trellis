@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Projects, Settings and Hosts open over Trellis:** they used to open in the middle of the main screen, even when the Trellis window was on another display or Space. Now they open centered over the Trellis window.
+
 ## [1.4.2] - 2026-11-29
 
 Fixes the tab row missing in 1.4.1.
