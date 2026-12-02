@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - **Projects, Settings and Hosts open over Trellis:** they used to open in the middle of the main screen, even when the Trellis window was on another display or Space. Now they open centered over the Trellis window.
+- **Dragging a tab by its upper half moved the window:** the top of the tab row still belonged to the system title bar, so a drag that began there moved the window instead of reordering the tab. Tabs now drag from anywhere on them; the empty part of the tab row still moves the window.
 
 ## [1.4.2] - 2026-11-29
 

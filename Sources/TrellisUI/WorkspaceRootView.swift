@@ -488,7 +488,8 @@ public struct WorkspaceRootView: View {
                         editorTabLabel(tab)
                         Divider().overlay(model.separatorOverlay).frame(height: 20)
                     }
-                }.accessibilityElement(children: .contain).accessibilityLabel(L("Tabs"))
+                }.background { WindowDragBlocker().accessibilityHidden(true) }
+                    .accessibilityElement(children: .contain).accessibilityLabel(L("Tabs"))
                     // The strip's empty end stands in for the title bar (MAC-16); the tabs above it keep their clicks.
                     .frame(minWidth: tabStripWidth, alignment: .leading)
                     .background { WindowDragArea().accessibilityHidden(true) }
