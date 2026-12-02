@@ -728,10 +728,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             panel.title = L("Hosts")
             panel.isReleasedWhenClosed = false
             panel.contentView = NSHostingView(rootView: HostLibraryView(model: hosts, workspace: model))
-            panel.center()
             hostsWindow = panel
         }
-        hostsWindow?.makeKeyAndOrderFront(nil)
+        if let hostsWindow { present(hostsWindow) }
     }
     /// The project library (FR-PL01). Closing it with unsaved changes asks first.
     private func showProjects() {
@@ -742,10 +741,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             panel.isReleasedWhenClosed = false
             panel.delegate = self
             panel.contentView = NSHostingView(rootView: ProjectLibraryView(model: projects, workspace: model))
-            panel.center()
             projectsWindow = panel
         }
-        projectsWindow?.makeKeyAndOrderFront(nil)
+        if let projectsWindow { present(projectsWindow) }
     }
 
     private func showSettings() {
@@ -758,10 +756,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             settingsCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.model.cancelThemePreview() }
             }
-            panel.center()
             settingsWindow = panel
         }
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if let settingsWindow { present(settingsWindow) }
+    }
+    /// Hosts, Projects and Settings open centered over the workspace window, on its display and in the current Space,
+    /// rather than on the main screen. One already showing just comes forward, where the user left it.
+    private func present(_ panel: NSWindow) {
+        panel.collectionBehavior.insert(.moveToActiveSpace)
+        if !panel.isVisible {
+            if let window, window.isVisible, !window.isMiniaturized, let screen = window.screen ?? NSScreen.main {
+                let p = window.frame, d = screen.visibleFrame
+                let r = WindowRectangle(x: p.minX, y: p.minY, width: p.width, height: p.height)
+                    .centering(width: panel.frame.width, height: panel.frame.height, within: WindowRectangle(x: d.minX, y: d.minY, width: d.width, height: d.height))
+                panel.setFrame(NSRect(x: r.x, y: r.y, width: r.width, height: r.height), display: false)
+            } else {
+                panel.center()
+            }
+        }
+        panel.makeKeyAndOrderFront(nil)
     }
 
     private func constrainWindow() {

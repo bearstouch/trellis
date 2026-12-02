@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-02
+
+Fixes where the Projects, Settings and Hosts windows open, and dragging tabs by their upper half.
+
+### Fixed
+
+- **Projects, Settings and Hosts open over Trellis:** they used to open in the middle of the main screen, even when the Trellis window was on another display or Space. Now they open centered over the Trellis window.
+- **Dragging a tab by its upper half moved the window:** the top of the tab row still belonged to the system title bar, so a drag that began there moved the window instead of reordering the tab. Tabs now drag from anywhere on them; the empty part of the tab row still moves the window.
+
 ## [1.4.2] - 2026-11-29
 
 Fixes the tab row missing in 1.4.1.
@@ -536,7 +545,8 @@ Measured on the release build on an Apple M1 Pro running macOS 26.6. Reproduce w
 - The bundle identifier `dev.trellis` is provisional.
 - MVP limits: one native application window and manual upgrades.
 
-[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/bearstouch/trellis/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/bearstouch/trellis/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/bearstouch/trellis/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/bearstouch/trellis/compare/v1.4.0-beta.1...v1.4.0
