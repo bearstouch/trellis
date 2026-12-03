@@ -78,6 +78,55 @@ final class BrokerSessionClientReviewTests: XCTestCase {
         XCTAssertNil(listing)
     }
 
+    /// Updating Trellis replaces the helper a kept broker runs from: it is reported as replaced (not busy), never used or
+    /// replaced silently, and Stop ends it so the next session starts a broker of this version.
+    func testABrokerWhoseHelperAnUpdateReplacedCanBeStopped() async throws {
+        let original = try makeLauncher()
+        let install = original.stateDirectory.deletingLastPathComponent().appendingPathComponent("installed-\(UUID())")
+        try FileManager.default.createDirectory(at: install, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: install) }
+        let helper = install.appendingPathComponent(BrokerProtocol.helperName).path
+        try FileManager.default.copyItem(atPath: original.helperPath, toPath: helper)
+        let launcher = BrokerLauncher(stateDirectory: original.stateDirectory, helperPath: helper, clientPath: original.clientPath, idleExit: 5)
+        let socket = try launcher.spawn()
+        launcher.publish(socketPath: socket)
+        // The update removes the running broker's file. (Right after a new file lands at the same path the kernel may still
+        // resolve the old process's path through it; once its name is dropped, as for brokers kept across real updates, it
+        // can't. A removed file is the deterministic form of that.)
+        try FileManager.default.removeItem(atPath: helper)
+
+        let client = BrokerSessionClient(launcher: launcher)
+        let status = await client.status()
+        XCTAssertEqual(status, .replaced)
+        let listing = await client.existingSessions()
+        XCTAssertEqual(listing, .incompatible, "Launch offers to stop it, as for another protocol version")
+        let ready = await client.prepare()
+        XCTAssertFalse(ready, "A replaced broker is never used, and no second broker is started while it runs")
+        XCTAssertEqual(launcher.discovery()?.socketPath, socket)
+
+        await client.stopIncompatibleBroker()
+        XCTAssertFalse(BrokerFiles.isOwnedSocket(socket), "The replaced broker exited")
+        XCTAssertNil(launcher.discovery())
+        try FileManager.default.copyItem(atPath: original.helperPath, toPath: helper)
+        let started = await client.prepare()
+        XCTAssertTrue(started, "The next session starts a broker from the new helper")
+        guard case .connected = await client.status() else { return XCTFail("The new broker isn't connected") }
+        await client.detach()
+    }
+
+    /// An answering socket of another program is still left alone: neither replaced nor stopped.
+    func testAPeerThatIsNotOurHelperIsNeverTreatedAsReplaced() async throws {
+        let launcher = try makeLauncher()
+        let socket = try launcher.spawn()
+        launcher.publish(socketPath: socket)
+        let other = BrokerLauncher(stateDirectory: launcher.stateDirectory, helperPath: "/usr/bin/true", clientPath: launcher.clientPath)
+        let status = await BrokerSessionClient(launcher: other).status()
+        XCTAssertEqual(status, .busy)
+        await BrokerSessionClient(launcher: other).stopIncompatibleBroker()
+        XCTAssertTrue(BrokerFiles.isOwnedSocket(socket), "A peer that doesn't carry our helper's name is never sent stopAll")
+        XCTAssertEqual(launcher.discovery()?.socketPath, socket)
+    }
+
     /// Settings → Sessions: the status never starts a broker, names a busy one, and describes a connected one.
     func testStatusReportsWithoutStartingABroker() async throws {
         let launcher = try makeLauncher()

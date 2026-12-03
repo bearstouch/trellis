@@ -190,6 +190,16 @@ public enum BrokerFiles {
         return path == expected
     }
 
+    /// A peer of our user whose executable no longer resolves (deleted, or replaced by an update while it ran) but whose
+    /// process name is still the last component of `executable`: a helper started by an earlier copy of this app.
+    public static func peerIsReplaced(_ fd: Int32, executable: String) -> Bool {
+        guard let pid = peerPID(fd), executablePath(pid: pid) == nil else { return false }
+        var buffer = [CChar](repeating: 0, count: 256)
+        let length = trellis_process_name(pid, &buffer, buffer.count)
+        guard length > 0 else { return false }
+        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self) == lastComponent(executable)
+    }
+
     /// The resolved executable of a peer running as our user.
     public static func peerExecutable(_ fd: Int32) -> String? { peerPID(fd).flatMap { executablePath(pid: $0) } }
 

@@ -32,4 +32,13 @@ extension AppWorkspaceModel {
         }
         return (local, remote.sorted { $0.hostName.localizedStandardCompare($1.hostName) == .orderedAscending })
     }
+
+    /// Settings → Session Broker's Stop: ends a broker this app can't use (another protocol version, or one an update
+    /// replaced) and the sessions it keeps, so the next new session starts a broker of this version. Never one in use.
+    public func stopUnusableSessionBroker() async {
+        switch await sessionBroker?.status() {
+        case .incompatible?, .replaced?: await sessionBroker?.stopIncompatibleBroker()
+        default: break
+        }
+    }
 }

@@ -330,6 +330,27 @@ long trellis_executable_path(pid_t pid, char *buffer, size_t size) {
 #endif
 }
 
+long trellis_process_name(pid_t pid, char *buffer, size_t size) {
+    if (size < 2) return -1;
+#if defined(__APPLE__)
+    int length = proc_name(pid, buffer, (uint32_t)size);
+    if (length <= 0) return -1;
+    buffer[length < (int)size ? length : (int)size - 1] = 0;
+    return length;
+#else
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t length = read(fd, buffer, size - 1);
+    close(fd);
+    if (length <= 0) return -1;
+    if (buffer[length - 1] == '\n') length--;
+    buffer[length] = 0;
+    return length > 0 ? (long)length : -1;
+#endif
+}
+
 int trellis_set_window_size(int fd, unsigned short columns, unsigned short rows) {
     struct winsize size;
     memset(&size, 0, sizeof(size));
