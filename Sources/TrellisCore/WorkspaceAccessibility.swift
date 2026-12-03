@@ -42,10 +42,14 @@ public struct WorkspaceAccessibility: Sendable {
         public var inputWait: InputWaitReason?
         /// OSC 9;4 progress (FR-T09).
         public var progress: TerminalProgress?
+        /// The program's own status (FR-PS05, FR-PS11).
+        public var programStatus: ProgramStatusShown?
         public init(
-            state: SessionState, exitCode: Int32? = nil, failedCommandExit: Int32? = nil, inputWait: InputWaitReason? = nil, progress: TerminalProgress? = nil
+            state: SessionState, exitCode: Int32? = nil, failedCommandExit: Int32? = nil, inputWait: InputWaitReason? = nil, progress: TerminalProgress? = nil,
+            programStatus: ProgramStatusShown? = nil
         ) {
             self.state = state; self.exitCode = exitCode; self.failedCommandExit = failedCommandExit; self.inputWait = inputWait; self.progress = progress
+            self.programStatus = programStatus
         }
     }
 
@@ -87,6 +91,7 @@ public struct WorkspaceAccessibility: Sendable {
             if let code = live[pane.id]?.failedCommandExit { state += ", " + Self.commandFailureText(code) }
             if let wait = live[pane.id]?.inputWait { state += ", " + wait.text }
             if let progress = live[pane.id]?.progress { state += ", " + progress.spokenText }
+            if let program = live[pane.id]?.programStatus { state += ", " + program.spokenText }
             let focused = id == presentation.selectedTab?.activePaneID
             return AccessibilityDescriptor(
                 id: id, label: (pane.title ?? titles[id]).map { L("Terminal %@", $0) } ?? L("Terminal pane %d", index + 1),

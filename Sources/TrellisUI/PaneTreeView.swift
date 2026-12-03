@@ -106,6 +106,11 @@ struct PaneTreeView: View {
                         Label(progress.visibleText, systemImage: progress.state == .error ? "exclamationmark.triangle" : "chart.bar.fill").lineLimit(1)
                             .monospacedDigit().help(L("Progress: %@", progress.visibleText)).accessibilityLabel(progress.spokenText)
                     }
+                    if let program = model.displayedProgramStatus(paneID: id) {
+                        // FR-PS05/FR-PS08: the state word and the program's title, one line of at most 80 characters.
+                        Label(program.headerText, systemImage: program.symbol).lineLimit(1).truncationMode(.tail).monospacedDigit()
+                            .help(program.headerText).accessibilityLabel(program.spokenText)
+                    }
                     // FR-AG09/FR-AG10: an agent's icon and state are on its tab, not repeated here.
                     // FR-SB06: the scratchpad, tasks, agents and git changes live in the right sidebar, for the focused pane.
                     PaneMachineLabel(machine: context.machine, model: model)

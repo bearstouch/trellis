@@ -37,4 +37,21 @@ final class DiagnosticsExportTests: XCTestCase {
         XCTAssertFalse(text.contains("/Users/someone"))
         XCTAssertTrue(text.contains("UI_ERROR"))
     }
+
+    @MainActor
+    func testDiagnosticsOmitProgramStatusText() async throws {
+        let h = try Harness()
+        defer { h.model.terminals.values.forEach { $0.adapter.detach() }; h.discardPreferences() }
+        await h.model.createSpace(name: "W", startSession: false)
+        let pane = try XCTUnwrap(h.model.presentation.activePane?.id)
+        let title = Data("SECRET-PROGRAM-TITLE".utf8).base64EncodedString(), message = Data("SECRET-PROGRAM-MSG".utf8).base64EncodedString()
+        h.model.terminals[pane]?.onProgramStatus?(try XCTUnwrap(ProgramStatusMessage.parse(Array("state=blocked:app=secretapp:title=\(title):msg=\(message)".utf8))))
+        XCTAssertNotNil(h.model.programStatus[pane])
+        let exporter = DiagnosticsExporter(model: h.model, hosts: h.hosts, grants: nil) { false }
+        var written = Data()
+        _ = await exporter.export(present: { _ in FileManager.default.temporaryDirectory.appendingPathComponent("diag-\(UUID().uuidString).txt") }, write: { data, _ in written = data })
+        let text = String(decoding: written, as: UTF8.self)
+        XCTAssertFalse(text.isEmpty)
+        for secret in ["SECRET-PROGRAM-TITLE", "SECRET-PROGRAM-MSG", "secretapp"] { XCTAssertFalse(text.contains(secret), secret) }
+    }
 }

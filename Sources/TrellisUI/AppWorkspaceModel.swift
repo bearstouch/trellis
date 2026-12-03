@@ -356,7 +356,7 @@ public final class AppWorkspaceModel: ObservableObject {
             live: terminals.reduce(into: [:]) { live, entry in
                 live[entry.key] = WorkspaceAccessibility.LiveSession(
                     state: entry.value.sessionState, exitCode: entry.value.exitCode, failedCommandExit: failedCommandExit(paneID: entry.key),
-                    inputWait: inputWaits[entry.key], progress: progress[entry.key])
+                    inputWait: inputWaits[entry.key], progress: progress[entry.key], programStatus: displayedProgramStatus(paneID: entry.key))
             },
             spacesWithOutput: Set(activity.filter(\.value.hasOutput).keys), spacesWithExit: Set(activity.filter(\.value.hasExit).keys),
             spacesNeedingInput: spacesNeedingInput, titles: automaticTitles)
@@ -397,6 +397,16 @@ public final class AppWorkspaceModel: ObservableObject {
     /// Percentage-only updates are published at most this often per pane (FR-T09): each one redraws the window's chrome.
     static let progressRedrawInterval: TimeInterval = 0.25
     private var busySettleTasks: [UUID: Task<Void, Never>] = [:]
+    /// FR-PS: each pane's OSC 7501 records, and the shown status the window draws from them; runtime only, never persisted.
+    var programRecords: [UUID: PaneProgramStatus] = [:]
+    @Published public internal(set) var programStatus: [UUID: ProgramStatusShown] = [:] {
+        didSet { if onLiveEvents != nil, programStatus != oldValue { liveProgramStatusChanged(from: oldValue) } }
+    }
+    /// Panes whose Done or Error hasn't been seen yet (FR-PS05).
+    @Published public internal(set) var programStatusUnseen: Set<UUID> = []
+    var programStatusPublishedAt: [UUID: Date] = [:]
+    var pendingProgramStatus: Set<UUID> = []
+    var programStatusFlushTask: Task<Void, Never>?
     /// Posts desktop notifications (FR-T08); nil (tests, `swift run`) posts nothing.
     public var desktopNotifier: DesktopNotifier?
     /// Whether the user is looking at the workspace window; the app narrows this to its key window.
@@ -1036,6 +1046,7 @@ public final class AppWorkspaceModel: ObservableObject {
         notificationLimiter.retain(Set(next.panes.keys))
         if inputWaits.keys.contains(where: { next.panes[$0] == nil }) { inputWaits = inputWaits.filter { next.panes[$0.key] != nil } }
         for id in progressTrackers.keys where next.panes[id] == nil { clearProgress(paneID: id) }
+        for id in programRecords.keys where next.panes[id] == nil { clearProgramStatus(paneID: id) }
         // Looking at the pane answers a bell; a password prompt stays until echo returns.
         if let viewed = presentation.activePane?.id, inputWaits[viewed] == .attention { inputWaits.removeValue(forKey: viewed) }
         if agentStates.keys.contains(where: { next.panes[$0] == nil }) { agentStates = agentStates.filter { next.panes[$0.key] != nil } }
@@ -1248,6 +1259,7 @@ public final class AppWorkspaceModel: ObservableObject {
                 self.shellStates.removeValue(forKey: paneID); self.inputWaits.removeValue(forKey: paneID); self.settleOutput(paneID: paneID)
                 self.taskRuns.removeValue(forKey: paneID)
                 self.clearProgress(paneID: paneID)
+                self.programStatusSessionEnded(paneID: paneID)
             }
             self.recordActivity(paneID: paneID, exited: true)
             self.enqueue(command)
@@ -1351,7 +1363,7 @@ public final class AppWorkspaceModel: ObservableObject {
 
     /// The most urgent progress among a tab's panes (FR-T09).
     public func progress(tabID: UUID) -> TerminalProgress? {
-        TerminalProgress.aggregate(snapshot.tabs[tabID]?.root.paneIDs.compactMap { progress[$0] } ?? [])
+        TerminalProgress.aggregate(snapshot.tabs[tabID]?.root.paneIDs.compactMap(shownProgress(paneID:)) ?? [])
     }
 
     public var spacesNeedingInput: Set<UUID> {
@@ -1382,7 +1394,7 @@ public final class AppWorkspaceModel: ObservableObject {
 
     /// At the shell prompt (known through integration) nothing is waiting on a program: a completion bell or the
     /// user's own `stty -echo` must not label the tab.
-    private func atShellPrompt(_ paneID: UUID) -> Bool { shellStates[paneID]?.commandRunning == false }
+    func atShellPrompt(_ paneID: UUID) -> Bool { shellStates[paneID]?.commandRunning == false }
 
     private func setPasswordPrompt(_ active: Bool, paneID: UUID) {
         if active, !atShellPrompt(paneID) {
@@ -1416,13 +1428,18 @@ public final class AppWorkspaceModel: ObservableObject {
         }
         guard notificationLimiter.allow(paneID, at: activityNow()) else { return }
         let title = notification.title.isEmpty ? paneTitle(paneID) : notification.title
+        desktopNotifier.post(DesktopNotification(paneID: paneID, title: title, subtitle: programNotificationContext(paneID: paneID, title: title), body: notification.body))
+    }
+
+    /// "Space › Tab · program" for a notification a program posted (FR-T08, FR-PS07).
+    func programNotificationContext(paneID: UUID, title: String) -> String {
+        guard let pane = snapshot.panes[paneID] else { return "" }
         // Only the program's name, never its command line.
         let source = agentDefinition(paneID: paneID)?.name ?? detectedAgent(paneID: paneID)?.name ?? shellStates[paneID]?.commandName
         // An automatic tab title that follows this pane already names its agent or program (FR-SI05, FR-AG15).
         let tab = snapshot.tabs[pane.tabID]
         let tabNamesSource = tab?.title == WorkspaceTab.defaultTitle && tab?.activePaneID == paneID
-        let subtitle = notificationContext(paneID: paneID, source: source == title || tabNamesSource ? nil : source)
-        desktopNotifier.post(DesktopNotification(paneID: paneID, title: title, subtitle: subtitle, body: notification.body))
+        return notificationContext(paneID: paneID, source: source == title || tabNamesSource ? nil : source)
     }
 
     /// Where a notification came from (FR-T08): "Space › Tab", plus " · source" when the agent or program is known.
@@ -1497,6 +1514,9 @@ public final class AppWorkspaceModel: ObservableObject {
             if changed { self.refreshTerminalAccessibility() }
         }
     }
+
+    /// When the pane's last OSC 9;4 report arrived, to compare with its program's progress (FR-PS06).
+    func progressUpdatedAt(paneID: UUID) -> Date { progressTrackers[paneID]?.updatedAt ?? .distantPast }
 
     private func clearProgress(paneID: UUID) {
         progressTrackers.removeValue(forKey: paneID)
@@ -1579,6 +1599,7 @@ public final class AppWorkspaceModel: ObservableObject {
         if case .promptStart = event {
             if inputWaits[paneID] != nil { inputWaits.removeValue(forKey: paneID) }
             clearProgress(paneID: paneID)
+            programStatusPromptStarted(paneID: paneID)
             // The shell is reading input now, so a project's command can be typed.
             submitProjectCommand(paneID: paneID)
         }
@@ -1731,6 +1752,7 @@ public final class AppWorkspaceModel: ObservableObject {
         agentStates.removeValue(forKey: pane.id)
         taskRuns.removeValue(forKey: pane.id)
         clearProgress(paneID: pane.id)
+        programStatusSessionEnded(paneID: pane.id)
         terminal.onPasswordPromptChanged = { [weak self, weak terminal] active in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.setPasswordPrompt(active, paneID: pane.id)
@@ -1746,6 +1768,14 @@ public final class AppWorkspaceModel: ObservableObject {
         terminal.onProgress = { [weak self, weak terminal] report in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.applyProgress(report, paneID: pane.id)
+        }
+        terminal.onProgramStatus = { [weak self, weak terminal] message in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.applyProgramStatus(message, paneID: pane.id)
+        }
+        terminal.onFullReset = { [weak self, weak terminal] in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.programStatusReset(paneID: pane.id)
         }
         terminal.onShellIntegrationEvent = { [weak self, weak terminal] event in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }

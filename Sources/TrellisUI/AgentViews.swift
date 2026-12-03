@@ -124,13 +124,24 @@ enum AgentStateStyle {
     }
 }
 
-/// Which capsule a tab shows (FR-AG10). Working has none, and still outranks the generic Input capsule.
+/// Which capsule a tab shows (FR-AG10, FR-PS05): needs you of any source, then error, then (with nothing working) done.
+/// Working has no capsule; an agent in the tab still outranks the generic Input capsule, and a program never sets it.
 enum TabCapsuleKind: Equatable {
-    case agent(AgentState), input
+    case agent(AgentState), program(ProgramStatusState, ProgramStatusKind?), input
 
-    static func resolve(agentState: AgentState?, waitingForInput: Bool) -> TabCapsuleKind? {
-        if let agentState { return agentState == .working ? nil : .agent(agentState) }
-        return waitingForInput ? .input : nil
+    static func resolve(agentState: AgentState?, program: ProgramStatusShown? = nil, waitingForInput: Bool) -> TabCapsuleKind? {
+        var candidates: [(rank: Int, kind: TabCapsuleKind)] = []
+        switch agentState {
+        case .needsInput?: candidates.append((0, .agent(.needsInput)))
+        case .error?: candidates.append((1, .agent(.error)))
+        case .done?: candidates.append((3, .agent(.done)))
+        case .working?, .ready?, nil: break
+        }
+        if let program, program.state != .working, program.state != .idle { candidates.append((program.state.urgency, .program(program.state, program.kind))) }
+        if waitingForInput, agentState == nil { candidates.append((0, .input)) }
+        guard let best = candidates.min(by: { $0.rank < $1.rank }) else { return nil }
+        let working = agentState == .working || program?.state == .working
+        return best.rank >= ProgramStatusState.done.urgency && working ? nil : best.kind
     }
 }
 
@@ -138,9 +149,10 @@ enum TabCapsuleKind: Equatable {
 enum TabTopEdgeKind: Equatable {
     case progress, agentWorking, busy, label
 
-    static func resolve(hasProgress: Bool, agentState: AgentState?, busy: Bool, hasLabel: Bool) -> TabTopEdgeKind? {
+    static func resolve(hasProgress: Bool, agentState: AgentState?, programWorking: Bool = false, busy: Bool, hasLabel: Bool) -> TabTopEdgeKind? {
         if hasProgress { return .progress }
-        if agentState == .working { return .agentWorking }
+        // A program reporting `working` without a percentage draws the same moving edge as an agent (FR-PS05).
+        if agentState == .working || programWorking { return .agentWorking }
         if busy { return .busy }
         return hasLabel ? .label : nil
     }
@@ -186,6 +198,35 @@ struct AgentTabBadge: View {
             .background(Capsule().fill(AgentStateStyle.color(state).opacity(0.18)))
             .overlay(Capsule().strokeBorder(AgentStateStyle.color(state).opacity(0.6), lineWidth: 1))
             .fixedSize().accessibilityHidden(true)
+    }
+}
+
+/// The tab's capsule for a program's own status (FR-PS05): a word and a symbol, never color alone.
+struct ProgramStatusTabBadge: View {
+    let state: ProgramStatusState
+    let kind: ProgramStatusKind?
+
+    var body: some View {
+        let shown = ProgramStatusShown(state: state, kind: kind)
+        let color = ProgramStatusStyle.color(state)
+        Label(shown.label, systemImage: shown.symbol).labelStyle(.titleAndIcon)
+            .font(.system(size: 10, weight: .medium)).lineLimit(1)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Capsule().fill(color.opacity(0.18)))
+            .overlay(Capsule().strokeBorder(color.opacity(0.6), lineWidth: 1))
+            .fixedSize().accessibilityHidden(true)
+    }
+}
+
+enum ProgramStatusStyle {
+    static func color(_ state: ProgramStatusState) -> Color {
+        switch state {
+        case .blocked: .orange
+        case .error: .red
+        case .working: .blue
+        case .done: .green
+        case .idle: .secondary
+        }
     }
 }
 

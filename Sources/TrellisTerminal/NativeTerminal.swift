@@ -64,6 +64,10 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var onNotification: ((TerminalNotification) -> Void)?
     /// OSC 9;4 progress reports (FR-T09); never an attention request.
     public var onProgress: ((TerminalProgressReport) -> Void)?
+    /// OSC 7501 reports and clears (FR-PS01, FR-PS02), never from replayed output; the query is answered here.
+    public var onProgramStatus: ((ProgramStatusMessage) -> Void)?
+    /// A full reset (RIS) that wasn't replayed: the program's status records end with it (FR-PS03).
+    public var onFullReset: (() -> Void)?
     private var kittyNotifications = KittyNotificationAssembler()
     /// The audible half of the bell (FR-T07); injected so tests stay silent.
     var playBell: () -> Void = { NSSound.beep() }
@@ -433,6 +437,16 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
             case nil: break
             }
         }
+        // FR-PS: replayed output never creates, changes or clears a record, and never gets a reply (FR-PS08).
+        terminal.registerOscHandler(code: 7501) { [weak self, weak terminal] data in
+            guard let self, let terminal, !self.isReplaying, let message = ProgramStatusMessage.parse(data) else { return }
+            if message == .query {
+                terminal.sendResponse(text: ProgramStatusMessage.queryReply(bel: terminal.oscTerminator == 0x07))
+            } else {
+                self.onProgramStatus?(message)
+            }
+        }
+        terminal.onFullReset = { [weak self] in if self?.isReplaying == false { self?.onFullReset?() } }
     }
 
     /// iTerm2's inline image protocol (FR-IM01–FR-IM04) replaces upstream's OSC 1337 handling, which would decode

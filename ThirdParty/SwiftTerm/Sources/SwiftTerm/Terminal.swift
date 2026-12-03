@@ -1197,6 +1197,12 @@ open class Terminal {
         parser.oscHandlers [code] = handler
     }
 
+    /// The byte that ended the OSC a registered handler is running for: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`.
+    public var oscTerminator: UInt8 { parser.oscTerminator }
+
+    /// Called after a full reset (RIS, `ESC c`), so an embedder can drop state the program set; DECSTR doesn't call it.
+    public var onFullReset: (() -> Void)?
+
     /// Runs the built-in OSC 133 semantic-prompt handling, so an embedder that
     /// registers its own 133 handler can observe marks without losing prompt state.
     public func handleSemanticPrompt (_ data: ArraySlice<UInt8>)
@@ -6739,6 +6745,7 @@ open class Terminal {
     {
             parser.reset ()
             resetToInitialState ()
+            onFullReset?()
     }
             
     //

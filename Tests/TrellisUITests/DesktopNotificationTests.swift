@@ -295,4 +295,114 @@ final class DesktopNotificationTests: XCTestCase {
         await h.model.revealPane(UUID())
         XCTAssertEqual(h.model.presentation.activePane?.id, t.paneB, "An unknown or closed pane changes nothing")
     }
+
+    // MARK: Program status (FR-PS07)
+
+    @MainActor
+    private func report(_ h: Harness, _ pane: UUID, _ payload: String) throws {
+        try XCTUnwrap(h.model.terminals[pane]).onProgramStatus?(XCTUnwrap(ProgramStatusMessage.parse(Array(payload.utf8))))
+    }
+
+    private func b64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
+
+    @MainActor
+    func testBlockedOutOfViewNotifiesOnce() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        let t = try await makeTabs(h)
+        try report(h, t.paneB, "state=blocked:kind=permission:title=\(b64("Deploy prod"))")
+        try report(h, t.paneB, "state=blocked:kind=permission:title=\(b64("Deploy prod"))")
+        XCTAssertEqual(notifier.posted, [DesktopNotification(paneID: t.paneB, title: "Deploy prod", subtitle: "W › Terminal", body: "Needs approval")])
+        try report(h, t.paneA, "state=blocked")
+        XCTAssertEqual(notifier.posted.count, 1, "The pane in view doesn't notify")
+        try report(h, t.paneB, "state=done:title=\(b64("Tests")):msg=\(b64("212 passed"))")
+        XCTAssertEqual(notifier.posted.last, DesktopNotification(paneID: t.paneB, title: "Tests", subtitle: "W › Terminal", body: "212 passed"))
+    }
+
+    @MainActor
+    func testSameStateDoesNotRenotify() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        let t = try await makeTabs(h)
+        try report(h, t.paneB, "state=working:id=a")
+        XCTAssertTrue(notifier.posted.isEmpty, "Working never notifies")
+        try report(h, t.paneB, "state=done:id=a")
+        try report(h, t.paneB, "state=done:id=a:msg=\(b64("still done"))")
+        XCTAssertEqual(notifier.posted.count, 1, "Same state, same record")
+        try report(h, t.paneB, "state=done:id=b")
+        XCTAssertEqual(notifier.posted.count, 2, "Another record finished")
+    }
+
+    @MainActor
+    func testOlderRecordShownAgainDoesNotRenotify() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        var clock = Date(timeIntervalSince1970: 1_000)
+        h.model.activityNow = {
+            clock += 1; return clock
+        }
+        let t = try await makeTabs(h)
+        try report(h, t.paneB, "state=done:id=a")
+        try report(h, t.paneB, "state=blocked:id=b")
+        XCTAssertEqual(notifier.posted.count, 2)
+        try report(h, t.paneB, "state=clear:id=b")
+        XCTAssertEqual(h.model.programStatus[t.paneB]?.recordID, "a")
+        XCTAssertEqual(notifier.posted.count, 2, "Done for `a` was already announced")
+        XCTAssertEqual(h.model.programBadge(tabID: t.b)?.state, .done, "It was never seen, so the tab still shows it")
+    }
+
+    @MainActor
+    func testNotificationTitleFallbacks() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        let t = try await makeTabs(h)
+        try report(h, t.paneB, "state=error:id=x:app=cargo:title=\(b64("Build"))")
+        try report(h, t.paneB, "state=clear")
+        try report(h, t.paneB, "state=error:id=x:app=cargo")
+        try report(h, t.paneB, "state=clear")
+        try report(h, t.paneB, "state=error")
+        XCTAssertEqual(notifier.posted.map(\.title), ["Build", "cargo", h.model.paneTitle(t.paneB)])
+        XCTAssertEqual(notifier.posted.map(\.body), ["Error", "Error", "Error"], "The state in words without a message")
+    }
+
+    @MainActor
+    func testRateLimitShared() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        h.model.activityNow = { Date(timeIntervalSince1970: 1_000) }
+        let t = try await makeTabs(h)
+        for index in 0..<8 { try report(h, t.paneB, "state=done:id=r\(index)") }
+        XCTAssertEqual(notifier.posted.count, NotificationRateLimiter().limit)
+        try notify(h, t.paneB)
+        XCTAssertEqual(notifier.posted.count, NotificationRateLimiter().limit, "OSC 9 shares the pane's limit")
+    }
+
+    @MainActor
+    func testBidiAndControlCleaned() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        let t = try await makeTabs(h)
+        XCTAssertNil(ProgramStatusMessage.parse(Array("state=done:title=\(b64("a\u{1b}]8;;x"))".utf8)), "Controls refuse the report")
+        try report(h, t.paneB, "state=done:title=\(b64("evil\u{202E}txt.exe")):msg=\(b64("ok\u{2066}"))")
+        XCTAssertEqual(notifier.posted.first?.title, "evil txt.exe")
+        XCTAssertEqual(notifier.posted.first?.body, "ok")
+    }
+
+    @MainActor
+    func testSettingOffPostsNothing() async throws {
+        let h = try Harness()
+        let notifier = setUp(h)
+        let t = try await makeTabs(h)
+        var settings = h.model.appearance
+        settings.desktopNotifications = false
+        XCTAssertTrue(h.model.applyAppearance(settings))
+        try report(h, t.paneB, "state=blocked")
+        XCTAssertTrue(notifier.posted.isEmpty)
+        XCTAssertEqual(h.model.programBadge(tabID: t.b)?.state, .blocked, "The tab still shows it")
+        settings.desktopNotifications = true
+        XCTAssertTrue(h.model.applyAppearance(settings))
+        h.model.terminals[t.paneB]?.onShellIntegrationEvent?(.promptStart(directory: nil))
+        try report(h, t.paneB, "state=done")
+        XCTAssertTrue(notifier.posted.isEmpty, "Nothing posts while the shell is at its own prompt")
+    }
 }

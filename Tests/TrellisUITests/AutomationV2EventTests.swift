@@ -401,4 +401,56 @@ final class AutomationV2EventTests: XCTestCase {
         let redacted = try await h.first("project.launched", noExecute, after: after, since: .now)
         XCTAssertNil(data(redacted.event)["folder"])
     }
+
+    // MARK: Program status (FR-PS10)
+
+    @MainActor
+    func testProgramStatusTitleNeedsOutputReadInEvents() async throws {
+        let h = try await EventsHarness()
+        defer { h.cleanUp() }
+        let (full, _) = try await h.grant()
+        let (read, _) = try await h.grant([.workspaceRead])
+        let t = try await makeTabs(h)
+        let after = await h.sequence
+        let title = Data("Deploy prod".utf8).base64EncodedString()
+        h.model.terminals[t.paneB]?.onProgramStatus?(try XCTUnwrap(ProgramStatusMessage.parse(Array("state=blocked:kind=permission:title=\(title)".utf8))))
+        let (event, _) = try await h.first("pane.programStatus", full, after: after, since: .now)
+        XCTAssertEqual(data(event)["title"] as? String, "Deploy prod")
+        XCTAssertEqual(data(event)["kind"] as? String, "permission")
+        let polled = try await h.poll(read, [.attention], after: after)
+        let redacted = polled.first { $0["type"] as? String == "pane.programStatus" }
+        XCTAssertEqual(data(try XCTUnwrap(redacted))["state"] as? String, "blocked")
+        XCTAssertNil(data(try XCTUnwrap(redacted))["title"], "Title and msg need session.output.read")
+    }
+
+    @MainActor
+    func testProgramStatusEventCoalesced() async throws {
+        let h = try await EventsHarness()
+        defer { h.cleanUp() }
+        let (grant, _) = try await h.grant()
+        let t = try await makeTabs(h)
+        let terminal = try XCTUnwrap(h.model.terminals[t.paneB])
+        let after = await h.sequence
+        for percent in 1...100 { terminal.onProgramStatus?(.report(ProgramStatusReport(state: .working, progress: percent))) }
+        try await Task.sleep(for: .milliseconds(700))
+        let events = try await h.poll(grant, [.attention], after: after).filter { $0["type"] as? String == "pane.programStatus" }
+        XCTAssertLessThanOrEqual(events.count, 2, "\(events.map(data))")
+        XCTAssertEqual(events.last.map(data)?["progress"] as? Int, 100, "The final value is never dropped")
+    }
+
+    @MainActor
+    func testReplayProducesNoProgramStatusEvent() async throws {
+        let h = try await EventsHarness()
+        defer { h.cleanUp() }
+        let (grant, _) = try await h.grant()
+        let created = await h.model.createSpace(name: "R", startSession: false)
+        _ = try XCTUnwrap(created)
+        let pane = try XCTUnwrap(h.model.presentation.activePane?.id)
+        let after = await h.sequence
+        h.model.terminals[pane]?.showEndedSession(replay: Data("\u{1b}]7501;state=blocked:kind=permission\u{07}".utf8), exitCode: 0)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(h.model.programStatus[pane])
+        let events = try await h.poll(grant, [.attention], after: after)
+        XCTAssertFalse(events.contains { $0["type"] as? String == "pane.programStatus" })
+    }
 }

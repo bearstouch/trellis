@@ -32,6 +32,12 @@ extension AppWorkspaceModel {
         emitLive(Self.changedKeys(old, progress).compactMap { id in liveRef(id).map { .progress($0, progress[id]) } })
     }
 
+    /// `pane.programStatus` (FR-PS10): the shown status changed; the hub coalesces bursts.
+    func liveProgramStatusChanged(from old: [UUID: ProgramStatusShown]) {
+        guard onLiveEvents != nil else { return }
+        emitLive(Self.changedKeys(old, programStatus).compactMap { id in liveRef(id).map { .programStatus($0, programStatus[id]) } })
+    }
+
     func liveBusyChanged(from old: Set<UUID>) {
         guard onLiveEvents != nil else { return }
         let changed = old.symmetricDifference(busyTabIDs).sorted { $0.uuidString < $1.uuidString }

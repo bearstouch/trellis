@@ -98,6 +98,7 @@ Terminal output can be written by anything, so Trellis treats it as hostile:
 - Programs can't read the clipboard. Clipboard writes (OSC 52) are off by default; the user can allow them from SSH sessions or from any program (FR-C09).
 - Opening a link needs a user gesture (⌘-click or a context-menu choice). Only `http`, `https` and `mailto` links and existing local files open; files that could run code are only revealed in Finder (FR-L01–FR-L04). Custom schemes and automatic opening are disabled.
 - Copy strips terminal control sequences.
+- Program status reports (OSC 7501) are display only: they change no permission and run nothing, their text is checked and cleaned, and replayed or restored output never creates, changes or clears a record, gets a reply or notifies (FR-PS01, FR-PS08).
 - Inline images never download or open files, decode only bitmap formats within pixel limits, and every OSC or APC sequence is capped at 8 MiB (FR-IM04).
 - Nothing in terminal output can change permissions. That includes text that looks like instructions to an agent.
 
