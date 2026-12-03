@@ -127,7 +127,10 @@ public enum ProgramStatusMessage: Equatable, Sendable {
     static func decodedText(_ encoded: [UInt8], encodedLimit: Int, decodedLimit: Int) -> String?? {
         guard encoded.count <= encodedLimit else { return nil }
         if encoded.isEmpty { return .some(nil) }
-        guard let data = Data(base64Encoded: Data(encoded)), data.count <= decodedLimit, let text = String(data: data, encoding: .utf8) else { return nil }
+        // Unpadded base64 is accepted too: padding is added back before decoding (a length of 4n+1 is never valid).
+        var padded = encoded
+        if padded.count % 4 != 0 { padded += Array(repeating: UInt8(ascii: "="), count: 4 - padded.count % 4) }
+        guard let data = Data(base64Encoded: Data(padded)), data.count <= decodedLimit, let text = String(data: data, encoding: .utf8) else { return nil }
         guard !text.unicodeScalars.contains(where: { $0.value < 0x20 || (0x7F...0x9F).contains($0.value) }) else { return nil }
         return .some(text.isEmpty ? nil : text)
     }

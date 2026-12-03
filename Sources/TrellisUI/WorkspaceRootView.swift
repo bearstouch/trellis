@@ -630,7 +630,7 @@ public struct WorkspaceRootView: View {
                     .help(WorkspaceAccessibility.commandFailureText(code))
                     .accessibilityLabel(WorkspaceAccessibility.commandFailureText(code))
             }
-            switch TabCapsuleKind.resolve(agentState: agentBadge?.state, program: programBadge, waitingForInput: wait != nil) {
+            switch TabCapsuleKind.resolve(agentState: agentBadge?.state, program: programBadge, waitingForInput: wait != nil, progressActive: progress != nil) {
             case .agent(let state):
                 // FR-AG10: the agent's state as a word and symbol; it outranks the generic Input capsule.
                 AgentTabBadge(state: state).help("\(agentBadge?.agent.name ?? ""): \(state.label)")
@@ -664,7 +664,7 @@ public struct WorkspaceRootView: View {
             // The tint sits above the opaque active background, so a selected tab keeps it.
             .background(tab.color.map { $0.swatchColor.opacity(selected ? 0.2 : 0.12) } ?? .clear)
             .background(selected ? model.themeColor(.activeTabBackground) : .clear)
-            .overlay(alignment: .top) { tabTopEdge(tab, busy: busy, progress: progress, agentState: agentBadge?.state, programWorking: programBadge?.state == .working) }
+            .overlay(alignment: .top) { tabTopEdge(tab, busy: busy, progress: progress, agentState: agentBadge?.state, programWorking: model.programWorking(tabID: tab.id)) }
             .overlay(alignment: .bottom) {
                 // Every tab on a host that's down, selected or not, until its panes are back (FR-RW07).
                 if selected || linkDown != nil { Rectangle().fill(linkDown != nil ? Color.red : model.themeColor(.accent)).frame(height: model.increaseContrast ? 3 : 2) }

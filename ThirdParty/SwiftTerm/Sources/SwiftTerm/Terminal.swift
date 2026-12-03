@@ -1200,6 +1200,15 @@ open class Terminal {
     /// The byte that ended the OSC a registered handler is running for: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`.
     public var oscTerminator: UInt8 { parser.oscTerminator }
 
+    /// Whether the parser is inside an OSC, DCS, APC, SOS or PM string, waiting for its terminator: an embedder that
+    /// replays output can tell that the next bytes finish a replayed sequence.
+    public var isInsideControlString: Bool {
+        switch parser.currentState {
+        case .oscString, .apcString, .sosPmApcString, .dcsEntry, .dcsParam, .dcsIntermediate, .dcsIgnore, .dcsPassthrough: return true
+        default: return false
+        }
+    }
+
     /// Called after a full reset (RIS, `ESC c`), so an embedder can drop state the program set; DECSTR doesn't call it.
     public var onFullReset: (() -> Void)?
 

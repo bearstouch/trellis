@@ -1644,13 +1644,22 @@
          }
          
          func unhook ()
-@@ -1180,6 +1196,19 @@ open class Terminal {
+@@ -1180,6 +1196,28 @@ open class Terminal {
      {
          parser.oscHandlers [code] = handler
      }
 +
 +    /// The byte that ended the OSC a registered handler is running for: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`.
 +    public var oscTerminator: UInt8 { parser.oscTerminator }
++
++    /// Whether the parser is inside an OSC, DCS, APC, SOS or PM string, waiting for its terminator: an embedder that
++    /// replays output can tell that the next bytes finish a replayed sequence.
++    public var isInsideControlString: Bool {
++        switch parser.currentState {
++        case .oscString, .apcString, .sosPmApcString, .dcsEntry, .dcsParam, .dcsIntermediate, .dcsIgnore, .dcsPassthrough: return true
++        default: return false
++        }
++    }
 +
 +    /// Called after a full reset (RIS, `ESC c`), so an embedder can drop state the program set; DECSTR doesn't call it.
 +    public var onFullReset: (() -> Void)?
@@ -1664,7 +1673,7 @@
      
      func cmdSet8BitControls ()
      {
-@@ -1601,6 +1630,15 @@ open class Terminal {
+@@ -1601,6 +1639,15 @@ open class Terminal {
          return character (for: charData.code)
      }
  
@@ -1680,7 +1689,7 @@
      public func makeCharData (attribute: Attribute, code: Int32, size: Int8 = 1) -> CharData
      {
          return CharData (attribute: attribute, code: code, size: size)
-@@ -2737,7 +2775,9 @@ open class Terminal {
+@@ -2737,7 +2784,9 @@ open class Terminal {
          return true
      }
  
@@ -1691,7 +1700,7 @@
          guard let text = String(bytes: data, encoding: .ascii) else {
              return nil
          }
-@@ -3696,7 +3736,7 @@ open class Terminal {
+@@ -3696,7 +3745,7 @@ open class Terminal {
              
              for row in buffer.scrollTop...buffer.scrollBottom {
                  let line = buffer.lines [row+buffer.yBase]
@@ -1700,7 +1709,7 @@
                  line.isWrapped = false
              }
              return
-@@ -4821,6 +4861,7 @@ open class Terminal {
+@@ -4821,6 +4870,7 @@ open class Terminal {
          var bg = curAttr.bg
          var underlineStyle = curAttr.underlineStyle
          var underlineColor = curAttr.underlineColor
@@ -1708,7 +1717,7 @@
          let def = CharData.defaultAttr
  
          var i = 0
-@@ -4997,6 +5038,7 @@ open class Terminal {
+@@ -4997,6 +5047,7 @@ open class Terminal {
                  bg = def.bg
                  underlineStyle = def.underlineStyle
                  underlineColor = def.underlineColor
@@ -1716,7 +1725,7 @@
              case 1:
                  // bold text
                  style = [style, .bold]
-@@ -5016,8 +5058,8 @@ open class Terminal {
+@@ -5016,8 +5067,8 @@ open class Terminal {
                      style = [style, .underline]
                      underlineStyle = .single
                  }
@@ -1727,7 +1736,7 @@
                  style = [style, .blink]
              case 7:
                  // inverse and positive
-@@ -5099,6 +5141,12 @@ open class Terminal {
+@@ -5099,6 +5150,12 @@ open class Terminal {
              case 59:
                  // reset underline color
                  underlineColor = nil
@@ -1740,7 +1749,7 @@
                  
              default:
                  print ("Unknown SGR attribute: \(p) \(pars)")
-@@ -5109,7 +5157,8 @@ open class Terminal {
+@@ -5109,7 +5166,8 @@ open class Terminal {
                              bg: bg,
                              style: style,
                              underlineStyle: underlineStyle,
@@ -1750,7 +1759,7 @@
      }
  
      //
-@@ -6440,7 +6489,7 @@ open class Terminal {
+@@ -6440,7 +6498,7 @@ open class Terminal {
          for y in buffer.scrollTop...buffer.scrollBottom {
              let line = buffer.lines [buffer.yBase + y]
              if back {
@@ -1759,7 +1768,7 @@
              } else {
                  line.deleteCells(pos: at, n: 1, rightMargin: marginMode ? buffer.marginRight : cols-1, fillData: buffer.getNullCell(attribute: eraseAttr()))
              }
-@@ -6696,6 +6745,7 @@ open class Terminal {
+@@ -6696,6 +6754,7 @@ open class Terminal {
      {
              parser.reset ()
              resetToInitialState ()
@@ -1767,7 +1776,7 @@
      }
              
      //
-@@ -7204,6 +7254,13 @@ open class Terminal {
+@@ -7204,6 +7263,13 @@ open class Terminal {
          return linkMatch(at: location, mode: mode)?.text
      }
  

@@ -97,4 +97,15 @@ final class ProgramStatusTerminalTests: XCTestCase {
         remote.adapter.receive(Data("\u{1b}]133;A\u{07}".utf8))
         XCTAssertEqual(records.shown?.state, .done, "The passive prompt mark ends working; done stays")
     }
+
+    @MainActor
+    func testReplayEndingInsideASequenceKeepsItsTailReplayed() {
+        let (native, transport) = live(replay: "\u{1b}]7501;state=blo")
+        defer { native.adapter.detach() }
+        var messages: [ProgramStatusMessage] = []
+        native.onProgramStatus = { messages.append($0) }
+        transport.onOutput?(Data("cked:kind=permission\u{07}\u{1b}]7501;?\u{07}\u{1b}]7501;state=done\u{07}".utf8))
+        XCTAssertEqual(messages, [.report(ProgramStatusReport(state: .done))], "The replay's tail is still replayed; what follows is live")
+        XCTAssertEqual(String(decoding: transport.sent.reduce(Data(), +), as: UTF8.self), "\u{1b}]7501;?\u{07}", "The live query is answered")
+    }
 }

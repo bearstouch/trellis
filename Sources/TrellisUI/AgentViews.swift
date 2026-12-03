@@ -129,7 +129,8 @@ enum AgentStateStyle {
 enum TabCapsuleKind: Equatable {
     case agent(AgentState), program(ProgramStatusState, ProgramStatusKind?), input
 
-    static func resolve(agentState: AgentState?, program: ProgramStatusShown? = nil, waitingForInput: Bool) -> TabCapsuleKind? {
+    /// `progressActive`: a pane reports progress (OSC 9;4 or a working record), which outranks a Done as working does.
+    static func resolve(agentState: AgentState?, program: ProgramStatusShown? = nil, waitingForInput: Bool, progressActive: Bool = false) -> TabCapsuleKind? {
         var candidates: [(rank: Int, kind: TabCapsuleKind)] = []
         switch agentState {
         case .needsInput?: candidates.append((0, .agent(.needsInput)))
@@ -140,7 +141,7 @@ enum TabCapsuleKind: Equatable {
         if let program, program.state != .working, program.state != .idle { candidates.append((program.state.urgency, .program(program.state, program.kind))) }
         if waitingForInput, agentState == nil { candidates.append((0, .input)) }
         guard let best = candidates.min(by: { $0.rank < $1.rank }) else { return nil }
-        let working = agentState == .working || program?.state == .working
+        let working = agentState == .working || program?.state == .working || progressActive
         return best.rank >= ProgramStatusState.done.urgency && working ? nil : best.kind
     }
 }

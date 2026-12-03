@@ -121,6 +121,29 @@ final class AgentTabIndicatorTests: XCTestCase {
         XCTAssertNil(TabCapsuleKind.resolve(agentState: .done, program: working, waitingForInput: false))
         XCTAssertEqual(TabCapsuleKind.resolve(agentState: nil, program: done, waitingForInput: false), .program(.done, nil))
         XCTAssertNil(TabCapsuleKind.resolve(agentState: nil, program: ProgramStatusShown(state: .idle), waitingForInput: false))
+        XCTAssertNil(TabCapsuleKind.resolve(agentState: nil, program: done, waitingForInput: false, progressActive: true), "Progress in any pane outranks done")
+        XCTAssertNil(TabCapsuleKind.resolve(agentState: .done, program: nil, waitingForInput: false, progressActive: true))
+        XCTAssertEqual(TabCapsuleKind.resolve(agentState: nil, program: error, waitingForInput: false, progressActive: true), .program(.error, nil))
+    }
+
+    @MainActor
+    func testWorkingEdgeAndTiesAcrossPanes() async throws {
+        let h = try Harness()
+        defer { h.discardPreferences() }
+        h.model.activityNow = { Date(timeIntervalSince1970: 1_000) }
+        let t = try await makeTabs(h)
+        let second = await h.model.splitPane(t.paneB, axis: .x, startSession: false)
+        let paneC = try XCTUnwrap(second)
+        await h.model.selectTab(t.a)
+        try report(h, paneC, "state=working")
+        try report(h, t.paneB, "state=blocked:kind=question")
+        XCTAssertEqual(h.model.programBadge(tabID: t.b)?.state, .blocked)
+        XCTAssertTrue(h.model.programWorking(tabID: t.b), "Another pane's work still moves the edge")
+        try report(h, t.paneB, "state=done")
+        try report(h, paneC, "state=error")
+        try report(h, t.paneB, "state=error")
+        XCTAssertEqual(h.model.programBadge(tabID: t.b)?.recordID, "")
+        XCTAssertEqual(h.model.programBadge(tabID: t.b), h.model.programStatus[t.paneB], "Equal urgency and time: the first pane in the tab")
     }
 
     @MainActor

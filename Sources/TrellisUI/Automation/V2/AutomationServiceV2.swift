@@ -130,7 +130,7 @@ public final class AutomationServiceV2: ControlDomainV2, @unchecked Sendable {
             state.kept = terminal.survivesQuit && terminal.isRunning
             state.shell = model.shellStates[pane.id]
             state.progress = model.progress[pane.id]
-            state.programStatus = model.programStatus[pane.id]
+            state.programStatus = model.displayedProgramStatus(paneID: pane.id)
             if let agent = model.agentStates[pane.id], let definition = model.paneAgent(paneID: pane.id) {
                 state.agent = AgentSummaryV2(
                     agentID: definition.id, state: agent.state, managed: model.agentLaunch(paneID: pane.id) != nil, since: model.agentStateSince[pane.id],

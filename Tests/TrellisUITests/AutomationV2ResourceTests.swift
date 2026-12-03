@@ -664,5 +664,10 @@ final class AutomationV2ResourceTests: XCTestCase {
         let paneResult = try await v.ok("pane.get", ["id": tab.activePaneID.uuidString])
         let pane = object(object(paneResult["pane"], "attention"), "programStatus")
         XCTAssertEqual(pane as NSDictionary, ["state": "working", "progress": 40, "recordId": "build"] as NSDictionary)
+        var reducer = AgentStateReducer(integration: .none)
+        reducer.apply(.hook(.working))
+        v.model.agentStates[tab.activePaneID] = reducer
+        let hooked = try await v.ok("pane.get", ["id": tab.activePaneID.uuidString])
+        XCTAssertNil(object(hooked["pane"], "attention")["programStatus"], "Hooks speak for an agent pane, to automation too (FR-PS06)")
     }
 }

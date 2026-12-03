@@ -105,6 +105,9 @@ final class ProgramStatusTests: XCTestCase {
         XCTAssertNil(parse("state=done:msg=\(b64(String(repeating: "m", count: 2_049)))"), "Over 2,048 bytes decoded")
         XCTAssertNil(parse("state=done:title=not*base64"))
         XCTAssertNil(parse("state=done:title=\(Data([0xff, 0xfe]).base64EncodedString())"), "Not UTF-8")
+        guard case .report(let unpadded)? = parse("state=done:title=\(b64("Deploy prod").replacingOccurrences(of: "=", with: ""))") else { return XCTFail() }
+        XCTAssertEqual(unpadded.title, "Deploy prod", "Unpadded base64 is accepted")
+        XCTAssertNil(parse("state=done:title=QUJDR"), "A length of 4n+1 is never base64")
         guard case .report(let empty)? = parse("state=done:title=") else { return XCTFail() }
         XCTAssertNil(empty.title, "Empty text is no text")
     }

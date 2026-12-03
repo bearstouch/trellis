@@ -113,10 +113,18 @@ extension AppWorkspaceModel {
         }
     }
 
-    /// The most urgent program status among a tab's panes (FR-PS05); ties go to the most recently updated.
+    /// The most urgent program status among a tab's panes (FR-PS05); ties go to the most recently updated, then to the
+    /// pane that comes first in the tab, so the same state always shows the same capsule.
     public func programBadge(tabID: UUID) -> ProgramStatusShown? {
-        let statuses = (snapshot.tabs[tabID]?.root.paneIDs ?? []).compactMap(tabProgramStatus(paneID:))
-        return statuses.min { ($0.state.urgency, -$0.updatedAt.timeIntervalSinceReferenceDate) < ($1.state.urgency, -$1.updatedAt.timeIntervalSinceReferenceDate) }
+        let statuses = (snapshot.tabs[tabID]?.root.paneIDs ?? []).enumerated().compactMap { index, id in tabProgramStatus(paneID: id).map { (index, $0) } }
+        return statuses.min { a, b in
+            (a.1.state.urgency, -a.1.updatedAt.timeIntervalSinceReferenceDate, a.0) < (b.1.state.urgency, -b.1.updatedAt.timeIntervalSinceReferenceDate, b.0)
+        }?.1
+    }
+
+    /// Any pane of the tab has a working program, so its top edge moves even when another pane's status is more urgent.
+    public func programWorking(tabID: UUID) -> Bool {
+        (snapshot.tabs[tabID]?.root.paneIDs ?? []).contains { displayedProgramStatus(paneID: $0)?.state == .working }
     }
 
     /// The pane's progress on the tab's top edge: the more recent of OSC 9;4 and a working record's percentage (FR-PS06).

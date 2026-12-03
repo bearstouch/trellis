@@ -33,9 +33,12 @@ extension AppWorkspaceModel {
     }
 
     /// `pane.programStatus` (FR-PS10): the shown status changed; the hub coalesces bursts.
+    /// As the window shows it: nothing in an agent pane whose hooks have spoken (FR-PS06).
     func liveProgramStatusChanged(from old: [UUID: ProgramStatusShown]) {
         guard onLiveEvents != nil else { return }
-        emitLive(Self.changedKeys(old, programStatus).compactMap { id in liveRef(id).map { .programStatus($0, programStatus[id]) } })
+        let shown = old.filter { agentStates[$0.key]?.hooked != true }
+        let changed = Self.changedKeys(shown, programStatus).filter { agentStates[$0]?.hooked != true }
+        emitLive(changed.compactMap { id in liveRef(id).map { .programStatus($0, programStatus[id]) } })
     }
 
     func liveBusyChanged(from old: Set<UUID>) {
@@ -86,6 +89,7 @@ extension AppWorkspaceModel {
             let before = old[id], after = agentStates[id]
             guard let after else {
                 if before != nil, let agent = liveAgentIDs.removeValue(forKey: id), let ref = liveRef(id) { events.append(.agentEnded(ref, agentID: agent)) }
+                if before?.hooked == true, let status = programStatus[id], let ref = liveRef(id) { events.append(.programStatus(ref, status)) }
                 continue
             }
             guard let ref = liveRef(id), let agent = paneAgent(paneID: id)?.id ?? liveAgentIDs[id] else { continue }
@@ -95,6 +99,8 @@ extension AppWorkspaceModel {
             }
             if after.state != (before?.state ?? .ready) { events.append(.agentState(ref, agentID: agent, state: after.state, previous: before?.state ?? .ready)) }
             if after.settings != before?.settings ?? AgentSettings() { events.append(.agentSettings(ref, agentID: agent, settings: after.settings)) }
+            // Hooks speaking for the first time hide the program's own status from automation, as from the tab (FR-PS06).
+            if after.hooked, before?.hooked != true, programStatus[id] != nil { events.append(.programStatus(ref, nil)) }
         }
         liveAgentIDs = liveAgentIDs.filter { agentStates[$0.key] != nil }
         emitLive(events)

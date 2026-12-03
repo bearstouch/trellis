@@ -34,6 +34,8 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// True while replayed or restored output is parsed: replies to the program, attention,
     /// notifications, progress and the bell are all suppressed (FR-R03, FR-R04).
     public private(set) var isReplaying = false
+    /// The replay ended inside a control string, so the live bytes that finish it are still replayed output.
+    private var replayTail = false
     public var sessionID: UUID { session.id }
     public var exitCode: Int32? { session.exitCode }
     public var processID: Int32? { session.processID }
@@ -137,6 +139,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         observeInlineImages()
         session.onOutput = { [weak self] data in
             self?.adapter.receive(data)
+            if self?.replayTail == true, self?.terminalView.getTerminal().isInsideControlString == false { self?.replayTail = false }
             if !data.isEmpty {
                 self?.onOutputData?(data)
                 self?.onOutput?()
@@ -416,21 +419,23 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         let terminal = terminalView.getTerminal()
         // The OSC 9 handler replaces upstream's, so 9;4 progress reaches only `onProgress` and the engine's bar stays hidden.
         terminal.registerOscHandler(code: 9) { [weak self, weak terminal] data in
+            guard let self else { return }
+            let replayed = self.replayedString()
             if let report = terminal?.parseProgressReport(data) {
-                if self?.isReplaying == false { self?.onProgress?(TerminalProgressReport(report)) }
+                if !replayed { self.onProgress?(TerminalProgressReport(report)) }
                 return
             }
-            guard let self, !self.isReplaying, TerminalNotification.isNotification(osc9: data) else { return }
+            guard !replayed, TerminalNotification.isNotification(osc9: data) else { return }
             self.onAttentionRequested?()
             if let notification = TerminalNotification.parse(osc9: data) { self.onNotification?(notification) }
         }
         terminal.registerOscHandler(code: 777) { [weak self] data in
-            guard let self, !self.isReplaying, data.starts(with: Array("notify;".utf8)) else { return }
+            guard let self, !self.replayedString(), data.starts(with: Array("notify;".utf8)) else { return }
             self.onAttentionRequested?()
             if let notification = TerminalNotification.parse(osc777: data) { self.onNotification?(notification) }
         }
         terminal.registerOscHandler(code: 99) { [weak self, weak terminal] data in
-            guard let self, !self.isReplaying else { return }
+            guard let self, !self.replayedString() else { return }
             switch self.kittyNotifications.receive(data) {
             case .notification(let notification): self.onAttentionRequested?(); self.onNotification?(notification)
             case .reply(let text): terminal?.sendResponse(text: text)
@@ -439,7 +444,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         }
         // FR-PS: replayed output never creates, changes or clears a record, and never gets a reply (FR-PS08).
         terminal.registerOscHandler(code: 7501) { [weak self, weak terminal] data in
-            guard let self, let terminal, !self.isReplaying, let message = ProgramStatusMessage.parse(data) else { return }
+            guard let self, let terminal, !self.replayedString(), let message = ProgramStatusMessage.parse(data) else { return }
             if message == .query {
                 terminal.sendResponse(text: ProgramStatusMessage.queryReply(bel: terminal.oscTerminator == 0x07))
             } else {
@@ -447,6 +452,15 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
             }
         }
         terminal.onFullReset = { [weak self] in if self?.isReplaying == false { self?.onFullReset?() } }
+    }
+
+    /// Replayed output, or the first control string after a replay that ended inside it (FR-R03, FR-PS08): the tail
+    /// that live output finishes is the replay's, so it never answers, notifies or reports.
+    private func replayedString() -> Bool {
+        if isReplaying { return true }
+        guard replayTail else { return false }
+        replayTail = false
+        return true
     }
 
     /// iTerm2's inline image protocol (FR-IM01–FR-IM04) replaces upstream's OSC 1337 handling, which would decode
@@ -589,6 +603,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         isReplaying = true
         defer { isReplaying = false }
         adapter.receive(data)
+        replayTail = terminalView.getTerminal().isInsideControlString
     }
 
     /// The pane's retained plain text, for the scrollback file (FR-R04).
@@ -622,7 +637,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var allowsClipboardWrite: () -> Bool = { false }
     /// OSC 52 writes reach the clipboard only when allowed, never from replayed output; reads are always denied.
     public func clipboardCopy(source: TerminalView, content: Data) {
-        guard !isReplaying, allowsClipboardWrite(), let text = ClipboardWritePolicy.text(content) else { return }
+        guard !replayedString(), allowsClipboardWrite(), let text = ClipboardWritePolicy.text(content) else { return }
         terminalView.writeClipboard(text)
     }
     public func clipboardRead(source: TerminalView) -> Data? { nil }
