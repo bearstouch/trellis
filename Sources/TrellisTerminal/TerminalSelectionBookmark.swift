@@ -1,65 +1,69 @@
 import Foundation
 import SwiftTerm
 
-/// Keep logical text offsets across font reflow, including wide and combining
-/// characters. Metadata grows per row, rather than per terminal cell.
+/// The retained text as one string, with each buffer row's UTF-16 offset, so a cell keeps its logical
+/// offset across reflow. Metadata grows per row, rather than per terminal cell.
 @MainActor
-struct TerminalSelectionBookmark {
+struct TerminalTextMap {
     private struct Row { let index: Int; let offset: Int; let length: Int }
-    @MainActor private struct TextMap {
-        var text = ""
-        var rows: [Row] = []
-        init(_ view: AccessibleTerminalView) {
-            let terminal = view.getTerminal()
-            var row = 0, offset = 0
-            while let line = terminal.bufferLine(atRow: row) {
-                let wraps = terminal.bufferLine(atRow: row + 1)?.isWrapped == true
-                var length = wraps ? terminal.cols : line.getTrimmedLength()
-                if wraps, length > 0, terminal.getCharacter(for: line[length - 1]) == "\0",
-                    line[length - 1].width <= 1, terminal.bufferLine(atRow: row + 1)?[0].width == 2
-                {
-                    length -= 1
-                }
-                var value = ""
-                for col in 0..<length {
-                    let character = terminal.getCharacter(for: line[col])
-                    if character == "\0", col > 0, line[col - 1].width == 2 { continue }
-                    value.append(character == "\0" ? " " : character)
-                }
-                rows.append(Row(index: row, offset: offset, length: value.utf16.count))
-                text += value
-                offset += value.utf16.count
-                if !wraps { text += "\n"; offset += 1 }
-                row += 1
+    var text = ""
+    private var rows: [Row] = []
+    init(_ view: AccessibleTerminalView) {
+        let terminal = view.getTerminal()
+        var row = 0, offset = 0
+        while let line = terminal.bufferLine(atRow: row) {
+            let wraps = terminal.bufferLine(atRow: row + 1)?.isWrapped == true
+            var length = wraps ? terminal.cols : line.getTrimmedLength()
+            if wraps, length > 0, terminal.getCharacter(for: line[length - 1]) == "\0",
+                line[length - 1].width <= 1, terminal.bufferLine(atRow: row + 1)?[0].width == 2
+            {
+                length -= 1
             }
-        }
-        func offset(_ position: Position, view: AccessibleTerminalView) -> Int? {
-            guard let row = rows.first(where: { $0.index == position.row }),
-                let line = view.getTerminal().bufferLine(atRow: position.row)
-            else { return nil }
-            var length = 0
-            for col in 0..<min(position.col, view.getTerminal().cols) {
-                let char = view.getTerminal().getCharacter(for: line[col])
-                if char == "\0", col > 0, line[col - 1].width == 2 { continue }
-                length += String(char == "\0" ? " " : char).utf16.count
+            var value = ""
+            for col in 0..<length {
+                let character = terminal.getCharacter(for: line[col])
+                if character == "\0", col > 0, line[col - 1].width == 2 { continue }
+                value.append(character == "\0" ? " " : character)
             }
-            return row.offset + min(length, row.length)
-        }
-        func position(_ offset: Int, end: Bool, view: AccessibleTerminalView) -> Position? {
-            guard let row = rows.last(where: { end ? $0.offset < offset : $0.offset <= offset }),
-                let line = view.getTerminal().bufferLine(atRow: row.index)
-            else { return nil }
-            var count = row.offset
-            for col in 0..<view.getTerminal().cols {
-                let char = view.getTerminal().getCharacter(for: line[col])
-                if char == "\0", col > 0, line[col - 1].width == 2 { continue }
-                if count == offset { return Position(col: col, row: row.index) }
-                count += String(char == "\0" ? " " : char).utf16.count
-                if end, count == offset { return Position(col: min(view.getTerminal().cols, col + max(1, Int(line[col].width))), row: row.index) }
-            }
-            return Position(col: view.getTerminal().cols, row: row.index)
+            rows.append(Row(index: row, offset: offset, length: value.utf16.count))
+            text += value
+            offset += value.utf16.count
+            if !wraps { text += "\n"; offset += 1 }
+            row += 1
         }
     }
+    func offset(_ position: Position, view: AccessibleTerminalView) -> Int? {
+        guard let row = rows.first(where: { $0.index == position.row }),
+            let line = view.getTerminal().bufferLine(atRow: position.row)
+        else { return nil }
+        var length = 0
+        for col in 0..<min(position.col, view.getTerminal().cols) {
+            let char = view.getTerminal().getCharacter(for: line[col])
+            if char == "\0", col > 0, line[col - 1].width == 2 { continue }
+            length += String(char == "\0" ? " " : char).utf16.count
+        }
+        return row.offset + min(length, row.length)
+    }
+    func position(_ offset: Int, end: Bool, view: AccessibleTerminalView) -> Position? {
+        guard let row = rows.last(where: { end ? $0.offset < offset : $0.offset <= offset }),
+            let line = view.getTerminal().bufferLine(atRow: row.index)
+        else { return nil }
+        var count = row.offset
+        for col in 0..<view.getTerminal().cols {
+            let char = view.getTerminal().getCharacter(for: line[col])
+            if char == "\0", col > 0, line[col - 1].width == 2 { continue }
+            if count == offset { return Position(col: col, row: row.index) }
+            count += String(char == "\0" ? " " : char).utf16.count
+            if end, count == offset { return Position(col: min(view.getTerminal().cols, col + max(1, Int(line[col].width))), row: row.index) }
+        }
+        return Position(col: view.getTerminal().cols, row: row.index)
+    }
+}
+
+/// Keep logical text offsets across font reflow, including wide and combining characters.
+@MainActor
+struct TerminalSelectionBookmark {
+    private typealias TextMap = TerminalTextMap
     private let selected: String
     private let originalText: String
     private let offset: Int

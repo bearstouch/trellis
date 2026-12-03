@@ -43,6 +43,31 @@ None of these are part of the MVP. Before starting one, write its requirements i
 | P2 | Command palette: saved scratchpads as items (with the unsaved-changes confirmation), recents kept across launches | `FR-CP03`, `FR-CP05`, [Command palette](../features/command-palette.md#not-included) |
 | P2 | Links: open `file:line:column` in a configured external editor (editor tabs already do, FR-ED07), a pointing-hand cursor over links, detecting `ssh` typed inside a local shell | `FR-L02`, `FR-L04`, [Links](../features/terminal.md#links) |
 
+## Proposed: drafts for review
+
+These pages are written but not agreed, and nothing in them is implemented. Each one lists its requirements, the unit tests that will cover them, pending manual checks, and a **Contract changes** section naming the existing requirements it would change. Those pages stay as they are until the draft is agreed.
+
+| Priority | Item | Reference |
+| --- | --- | --- |
+| P1 | Keyboard copy mode: implemented; block selection (P2, `FR-CM08`) remains | `FR-CM01`–`FR-CM13`, [Copy mode](../features/copy-mode.md) |
+| P1 | Reopen closed panes, tabs and spaces, with an opt-in hold of closed sessions | `FR-UC01`–`FR-UC11`, [Reopen closed panes and tabs](../features/undo-close.md) |
+| P1 | Go Back / Go Forward through focus history | `FR-FH01`–`FR-FH08`, [Focus history](../features/focus-history.md) |
+| P1 | Swap and move panes, move tabs between spaces, balance splits, split before (header drag P2); covers the P1 "dragging tabs between spaces" item | `FR-MV01`–`FR-MV11`, [Rearranging panes and tabs](../features/pane-arrangement.md) |
+| P1 | Resume the exact agent conversation, with an opt-in auto-resume after restore | `FR-AR01`–`FR-AR12`, [Resuming agent conversations](../features/agent-resume.md) |
+| P1 | Program status protocol (OSC 7501) | `FR-PS01`–`FR-PS11`, [Program status](../features/program-status.md) |
+| P1 | Activity view and Dock badge | `FR-AI01`–`FR-AI10`, [Activity](../features/activity.md) |
+| P1 | One-step agent setup: skill and session-start hook, never a token | `FR-AS01`–`FR-AS12`, [Set up agents to use Trellis](../features/agent-setup.md) |
+| P1 | Key sequences and key modes | `FR-KS01`–`FR-KS17`, [Key sequences and modes](../features/key-sequences.md) |
+| P1 | Declarative user actions in the palette | `FR-UA01`–`FR-UA12`, [User actions](../features/user-actions.md) |
+| P1 | Quick terminal on a global hotkey | `FR-QT01`–`FR-QT14`, [Quick terminal](../features/quick-terminal.md) |
+| P2 | Floating panes | `FR-FP01`–`FR-FP13`, [Floating panes](../features/floating-panes.md) |
+| P1 | Import iTerm2 and Ghostty colour schemes (folder import P2) | `FR-TI01`–`FR-TI15`, [Importing colour schemes](../features/theme-import.md) |
+| P1 | Short references, `run`, `wait`, `read` and `api describe` in the CLI | `FR-CT01`–`FR-CT10`, [CLI shortcuts](../features/cli-targeting.md) |
+| P1 | Paste a clipboard image as a file path, locally or on a remote workspace host | `FR-IP01`–`FR-IP09`, [Pasting images](../features/image-paste.md) |
+| P1 | Copy on select, focus follows mouse, dim and padding settings, Quick Look, mute and mark-unread tabs | `FR-PP01`–`FR-PP08`, [Pane and tab preferences](../features/pane-preferences.md) |
+
+Two drafts both claim workspace schema 5 (quick terminal's hidden space and floating panes); whichever ships first takes it. Undo close needs broker protocol 7.
+
 **Not planned:** Spaces, Linux and iOS as platforms for the app (Linux is supported only as a remote workspace host, and iOS only as the proposed Mobile connect companion to a paired Mac); cloud sync; a web UI; a remote API server beyond the optional MCP server and the proposed Mobile connect link; an embedded AI provider; an embedded SSH implementation; general file transfer (the remote helper install, bounded project-file reads, and the Files view's folder listings and read-only file views up to 2 MB are the only transfers); serial ports; full iTerm2 preference import.
 
 ## Decisions

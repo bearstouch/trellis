@@ -18,6 +18,8 @@ extension AppWorkspaceModel {
         guard lockUnavailableReason == nil else { return false }
         if commandPaletteVisible { closeCommandPalette() }
         dismissScreensaver()
+        // FR-CM03: copy mode doesn't survive the lock.
+        for terminal in terminals.values { terminal.exitCopyMode() }
         isLocked = true
         onLockChanged?(true)
         return true

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Copy mode:** select and copy terminal text without the mouse. Press **Edit → Copy Mode** (⇧⌘C) in a pane: a block cursor appears, you move it with vi-style keys (`h` `j` `k` `l`, `w` `b` `e`, `0` `$`, `g` `G`, counts, `f`/`t`, `/` and `?` search, `[` `]` prompt jumps with shell integration), select with `v` or `V`, and copy with `y` (or `Y` for the whole line). While it is on no key reaches the program, paste is refused, and output keeps arriving without moving your selection; the pane header shows "Copy mode". Escape or `q` leaves. A shortcut you had already put on ⇧⌘C keeps it.
+
+### Fixed
+
+- **"Another Trellis is connected" after an update:** when an update replaced the background helper that kept your sessions, Settings → Session Broker blamed another Trellis, new sessions quietly stopped surviving quit, and nothing could stop the old helper. Trellis now says the helper was started by an earlier version, asks at launch whether to stop it, and offers **Stop…** in Settings; the next new session starts a helper of the current version.
+
 ## [1.4.3] - 2026-12-02
 
 Fixes where the Projects, Settings and Hosts windows open, and dragging tabs by their upper half.

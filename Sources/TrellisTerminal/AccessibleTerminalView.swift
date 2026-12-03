@@ -49,6 +49,16 @@ final class AccessibleTerminalView: TerminalView {
     /// The configurable Find chord; other ⌘ chords reach the menu bar.
     var searchChord: KeyChord? = ShortcutMap.defaults[.findInPane]
     private var accessibilityUpdateScheduled = false
+    private var copyModeStorage: TerminalCopyMode?
+    /// Keyboard selection (FR-CM); created on first use.
+    var copyMode: TerminalCopyMode {
+        if let copyModeStorage { return copyModeStorage }
+        let mode = TerminalCopyMode(view: self)
+        copyModeStorage = mode
+        return mode
+    }
+    /// Copy mode when it is on, without creating it.
+    var activeCopyMode: TerminalCopyMode? { copyModeStorage?.isActive == true ? copyModeStorage : nil }
     private var scrollbarTrackingArea: NSTrackingArea?
     private var scrollbarHovered = false
     private var scrollbarHideTask: Task<Void, Never>?
@@ -127,9 +137,47 @@ final class AccessibleTerminalView: TerminalView {
         scheduleScrollbarHide()
     }
 
+    // While copy mode is on, every key is its own or ignored: none reaches the PTY, nor do releases and modifier
+    // changes, which the kitty keyboard protocol reports (FR-CM02). ⌘ chords that no menu took are dropped too.
+    override func keyDown(with event: NSEvent) {
+        if let mode = activeCopyMode { copyModeKeys.insert(event.keyCode); mode.handle(event); return }
+        copyModeKeys.remove(event.keyCode)
+        super.keyDown(with: event)
+    }
+
+    /// Keys copy mode took, so the release of the key that left it (Escape, `y`) isn't reported to the program either.
+    private var copyModeKeys: Set<UInt16> = []
+
+    override func keyUp(with event: NSEvent) {
+        if copyModeKeys.remove(event.keyCode) != nil || activeCopyMode != nil { return }
+        super.keyUp(with: event)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        if activeCopyMode != nil { return }
+        super.flagsChanged(with: event)
+    }
+
+    /// Text from an input method or the Character Viewer, which arrives without a key.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        if activeCopyMode != nil { return }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// A resize reflows the text; copy mode's cursor and selection keep their place in it (FR-CM09).
+    override func setFrameSize(_ newSize: NSSize) {
+        // Layout passes set the same size often; only a real resize needs the reflow bookkeeping.
+        guard let mode = activeCopyMode, newSize != frame.size else { super.setFrameSize(newSize); return }
+        mode.reflow { super.setFrameSize(newSize) }
+    }
+
     override func scrollWheel(with event: NSEvent) {
+        // With mouse reporting off, the engine turns the wheel into arrow keys for an alternate-screen program;
+        // in copy mode no key reaches the PTY (FR-CM02), and that screen has no scrollback to move.
+        if activeCopyMode != nil, getTerminal().isCurrentBufferAlternate { return }
         let before = scrollPosition
         super.scrollWheel(with: event)
+        activeCopyMode?.viewScrolled()
         // Mouse reporting, alternate-screen key events, and gestures against
         // the scrollback limit do not move the viewport or reveal its scrollbar.
         if scrollPosition != before { revealScrollbar() }
@@ -174,7 +222,7 @@ final class AccessibleTerminalView: TerminalView {
     }
 
     private func dropOperation(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard canAcceptFileDrop(), window?.attachedSheet == nil, sender.draggingSourceOperationMask.contains(.copy),
+        guard canAcceptFileDrop(), activeCopyMode == nil, window?.attachedSheet == nil, sender.draggingSourceOperationMask.contains(.copy),
             sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
         else { return [] }
         return .copy
@@ -193,18 +241,19 @@ final class AccessibleTerminalView: TerminalView {
 
     /// Focuses this pane first, because a paste only ever goes to the focused pane (FR-C03). A pending review keeps its target.
     func acceptDroppedPaths(_ paths: [String]) -> Bool {
-        guard !paths.isEmpty, canAcceptFileDrop(), window?.attachedSheet == nil, window?.makeFirstResponder(self) == true else { return false }
+        guard !paths.isEmpty, canAcceptFileDrop(), activeCopyMode == nil, window?.attachedSheet == nil, window?.makeFirstResponder(self) == true else { return false }
         onPasteRequested?(.paths(paths))
         return true
     }
 
+    /// Refused while copy mode is on (FR-CM02): the pane stays in copy mode and nothing is reviewed.
     override func paste(_ sender: Any) {
-        guard window?.firstResponder === self, let text = readClipboardText() else { return }
+        guard window?.firstResponder === self, activeCopyMode == nil, let text = readClipboardText() else { return }
         onPasteRequested?(.text(text))
     }
 
     @objc func pasteEscapedPath(_ sender: Any?) {
-        guard window?.firstResponder === self else { return }
+        guard window?.firstResponder === self, activeCopyMode == nil else { return }
         let paths = readClipboardPaths()
         if !paths.isEmpty { onPasteRequested?(.paths(paths)) }
     }
@@ -226,6 +275,8 @@ final class AccessibleTerminalView: TerminalView {
     /// line, which moves to the top so the prompt and typed text stay. Nothing is sent to the PTY,
     /// so a running program is unaffected; an alternate-screen program keeps its screen.
     @objc func clearTerminal(_ sender: Any?) {
+        // Clearing drops the text copy mode is on.
+        activeCopyMode?.exit()
         let terminal = getTerminal(), buffer = terminal.buffer
         if !terminal.isCurrentBufferAlternate {
             var count = 0
@@ -262,7 +313,7 @@ final class AccessibleTerminalView: TerminalView {
         selection.dragExtend(bufferPosition: Position(col: getTerminal().cols, row: count - 1))
     }
 
-    private var selectedText: String {
+    var selectedText: String {
         guard selection.active else { return "" }
         if selection.selectingRows {
             let first = min(selection.start.row, selection.end.row)
@@ -274,7 +325,7 @@ final class AccessibleTerminalView: TerminalView {
         return selection.getSelectedText()
     }
 
-    private func writePlainText(_ text: String) {
+    func writePlainText(_ text: String) {
         // The engine resolves ANSI and grapheme cells. Defensively exclude
         // remaining control scalars without damaging combining marks or ZWJ.
         let plain = String(
@@ -435,6 +486,7 @@ final class AccessibleTerminalView: TerminalView {
         linkClick = TerminalLinkClick(link: nil, explicit: getTerminal().linkIsExplicit(at: .buffer(position)), position: position)
         defer { lastUserGesture = nil; linkClick = nil }
         super.mouseUp(with: event)
+        activeCopyMode?.mouseEnded(at: position)
     }
 
     var screenText: String {
@@ -483,6 +535,8 @@ final class AccessibleTerminalView: TerminalView {
         feed(byteArray: Array(data)[...])
         scrollback.enforce(on: self)
         onContentsChanged?()
+        // After search invalidation, which can clear the selection copy mode puts back.
+        activeCopyMode?.outputArrived()
         // Coalesce notifications, never parser input: reads retain byte order.
         guard !accessibilityUpdateScheduled else { return }
         accessibilityUpdateScheduled = true

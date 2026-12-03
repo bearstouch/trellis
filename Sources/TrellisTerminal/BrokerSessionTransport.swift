@@ -36,7 +36,8 @@ public struct BrokerSessionSummary: Equatable, Sendable {
 
 public enum BrokerListing: Equatable, Sendable {
     case sessions([BrokerSessionSummary])
-    /// A broker of another protocol version runs for this state directory; it can only be stopped.
+    /// A broker of another protocol version, or one an app update replaced while it ran, runs for this state directory;
+    /// it can only be stopped.
     case incompatible
 }
 
@@ -54,6 +55,7 @@ public protocol SessionBrokerClient: AnyObject {
     func release(sessionID: UUID)
     /// Hangs up sessions no pane claims (the broker checks it still owns each process).
     func hangUp(sessionIDs: [UUID])
+    /// Stops an incompatible or replaced broker (and its sessions); `broker.json` is dropped only once it is gone.
     func stopIncompatibleBroker() async
     /// Stops forwarding output and disconnects; kept sessions continue.
     func detach() async
@@ -84,6 +86,9 @@ public enum BrokerStatus: Equatable, Sendable {
     case busy
     /// A broker that speaks no protocol version this app does; it can only be stopped.
     case incompatible
+    /// A broker started by an earlier copy of Trellis whose files an update replaced (or that was deleted): its executable
+    /// can't be verified any more, so it isn't used; it can only be stopped.
+    case replaced
     case connected(BrokerStatusDetails)
 }
 
@@ -284,7 +289,8 @@ public final class BrokerSessionClient: SessionBrokerClient {
     private var open: BrokerConnection? { connection?.isOpen == true ? connection : nil }
 
     /// `busy`: a live broker answered but turned this connection away (another client it hasn't let go of yet).
-    private enum Found { case none, connected(BrokerConnection), incompatible, busy }
+    /// `replaced`: our helper's process, but its executable was replaced by an update since it started.
+    private enum Found { case none, connected(BrokerConnection), incompatible, replaced, busy }
 
     private func connectExisting() async -> Found {
         if let open { return .connected(open) }
@@ -305,6 +311,9 @@ public final class BrokerSessionClient: SessionBrokerClient {
         case .failure(let error):
             // Nothing answers: the broker exited, so another may start.
             guard error != .unavailable else { launcher.removeDiscovery(); return .none }
+            // Updating Trellis replaces the helper a running broker was started from; it keeps its sessions, can't be
+            // verified, and is offered to be stopped rather than reported as held by another Trellis.
+            if error == .replacedPeer { return .replaced }
             // An answering peer that isn't our helper (the app moved or was translocated since it started) may hold
             // kept sessions: it is left alone like a busy broker, never replaced, until it exits by itself.
             return .busy
@@ -334,7 +343,7 @@ public final class BrokerSessionClient: SessionBrokerClient {
             switch await self.connectExisting() {
             case .connected: return true
             // Starting another broker would overwrite `broker.json` and orphan a live one's sessions without a word.
-            case .incompatible, .busy: return false
+            case .incompatible, .replaced, .busy: return false
             case .none: break
             }
             let launcher = self.launcher
@@ -367,6 +376,7 @@ public final class BrokerSessionClient: SessionBrokerClient {
         case .none: return .notRunning
         case .busy: return .busy
         case .incompatible: return .incompatible
+        case .replaced: return .replaced
         case .connected(let connection):
             let records: [BrokerSessionRecord]
             if case .sessions(let listed)? = try? await connection.request(.list) { records = listed } else { records = [] }
@@ -381,7 +391,7 @@ public final class BrokerSessionClient: SessionBrokerClient {
     public func existingSessions() async -> BrokerListing? {
         switch await connectExisting() {
         case .none, .busy: return nil
-        case .incompatible: return .incompatible
+        case .incompatible, .replaced: return .incompatible
         case .connected(let connection):
             guard case .sessions(let records)? = try? await connection.request(.list) else { return nil }
             return .sessions(records.map { BrokerSessionSummary(sessionID: $0.sessionID, running: $0.running, exitCode: $0.exitCode) })
@@ -405,12 +415,17 @@ public final class BrokerSessionClient: SessionBrokerClient {
     }
 
     public func stopIncompatibleBroker() async {
-        guard let discovery = launcher.discovery(), let connection = try? BrokerConnection.connect(socketPath: discovery.socketPath, brokerExecutable: launcher.helperPath)
+        guard open == nil, let discovery = launcher.discovery(),
+            let connection = try? BrokerConnection.connect(socketPath: discovery.socketPath, brokerExecutable: launcher.helperPath, acceptReplaced: true)
         else { return }
         connection.sendStopAll()
-        try? await Task.sleep(for: .milliseconds(200))
+        // The broker hangs up its sessions and removes its socket about 0.5 s later. Until it has, `broker.json` keeps
+        // naming it, so a broker that turned the stop away is never orphaned by a second one.
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline, BrokerFiles.isOwnedSocket(discovery.socketPath) { try? await Task.sleep(for: .milliseconds(50)) }
         connection.close()
-        launcher.removeDiscovery()
+        // A broker started meanwhile (a session opened during the wait) has published its own record: never drop that one.
+        if !BrokerFiles.isOwnedSocket(discovery.socketPath), launcher.discovery()?.socketPath == discovery.socketPath { launcher.removeDiscovery() }
     }
 
     public func detach() async {

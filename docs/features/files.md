@@ -35,7 +35,7 @@ SSH panes, whose files Trellis can't list.
 | Return, double-click, or **Open in** | Open the selection (the project folder when nothing is selected) in the chosen app |
 | Double-click a code file | Open it in a [Trellis editor tab](editor.md), whichever app is chosen |
 | The arrow beside **Open in** | Choose another app; it is remembered for next time |
-| ⇧⌘C, or the copy button on the row | Copy the full path |
+| ⇧⌘C, or the copy button on the row | Copy the full path (the Edit menu's Copy Mode, also ⇧⌘C, is disabled while the list has focus) |
 | ⌥⇧⌘C | Copy the path relative to the project |
 | ⌥Return | Insert the path at the pane's prompt, quoted for the shell |
 | Esc | Clear the search |

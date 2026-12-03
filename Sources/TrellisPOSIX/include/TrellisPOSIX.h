@@ -25,6 +25,9 @@ struct trellis_link_result trellis_spawn_link(const char *executable, char *cons
 int trellis_peer_credentials(int fd, uid_t *uid, pid_t *pid);
 /// A live process's executable path (not resolved), NUL-terminated. Returns its length or -1.
 long trellis_executable_path(pid_t pid, char *buffer, size_t size);
+/// A live process's short name (Darwin `p_comm`, Linux `/proc/<pid>/comm`), NUL-terminated. Returns its length or -1.
+/// Still known when its executable was deleted or replaced, unlike the path.
+long trellis_process_name(pid_t pid, char *buffer, size_t size);
 int trellis_set_window_size(int fd, unsigned short columns, unsigned short rows);
 /// Cryptographically random bytes. Returns 0 or an errno.
 int trellis_random_bytes(void *buffer, size_t count);

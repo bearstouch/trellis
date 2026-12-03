@@ -68,6 +68,23 @@ nav:
       - Keyboard and accessibility: features/keyboard-accessibility.md
       - Languages: features/localization.md
       - Welcome tour: features/welcome-tour.md
+      - Proposed (not implemented):
+          - Copy mode: features/copy-mode.md
+          - Reopen closed panes and tabs: features/undo-close.md
+          - Focus history: features/focus-history.md
+          - Rearranging panes and tabs: features/pane-arrangement.md
+          - Resuming agent conversations: features/agent-resume.md
+          - Program status: features/program-status.md
+          - Activity: features/activity.md
+          - Set up agents to use Trellis: features/agent-setup.md
+          - Key sequences and modes: features/key-sequences.md
+          - User actions: features/user-actions.md
+          - Quick terminal: features/quick-terminal.md
+          - Floating panes: features/floating-panes.md
+          - Importing colour schemes: features/theme-import.md
+          - CLI shortcuts for scripts and agents: features/cli-targeting.md
+          - Pasting images into a pane: features/image-paste.md
+          - Pane and tab preferences: features/pane-preferences.md
   - Automation API:
       - Overview, transport and errors: api/index.md
       - Resources: api/resources.md

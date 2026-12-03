@@ -1,6 +1,7 @@
 import SwiftUI
 import TrellisBroker
 import TrellisCore
+import TrellisTerminal
 
 struct PaneTreeView: View {
     @ObservedObject var model: AppWorkspaceModel
@@ -89,6 +90,7 @@ struct PaneTreeView: View {
                             .accessibilityHint(context.machine == .ssh ? L("Reported by the remote shell, unverified") : "")
                     }
                     Spacer(minLength: 0)
+                    CopyModeLabel(terminal: terminal)
                     if let code = model.failedCommandExit(paneID: id) {
                         // Visible text and a symbol, not color alone (FR-SI04).
                         Label(L("Exit %d", Int(code)), systemImage: "exclamationmark.circle").lineLimit(1)
@@ -277,6 +279,22 @@ private struct PaneHeaderIconStyle: ButtonStyle {
         var body: some View {
             configuration.label.foregroundStyle(hovering && isEnabled ? hover : rest).opacity(configuration.isPressed ? 0.7 : 1)
                 .contentShape(Rectangle()).onHover { hovering = $0 }
+        }
+    }
+}
+
+/// FR-CM10: copy mode in words and a symbol, never color alone, with what changed while it was on.
+private struct CopyModeLabel: View {
+    @ObservedObject var terminal: NativeTerminal
+
+    var body: some View {
+        if terminal.copyModeActive {
+            HStack(spacing: 6) {
+                Label(L("Copy mode"), systemImage: "text.cursor").lineLimit(1).fontWeight(.semibold)
+                if let notice = terminal.copyModeNotice { Text(notice).lineLimit(1) }
+            }
+            .help(L("Move with h j k l, select with v, copy with y, leave with Esc"))
+            .accessibilityElement(children: .combine)
         }
     }
 }

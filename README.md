@@ -9,7 +9,7 @@ A native Swift terminal for macOS. "Native calm" chrome (dark by default, or lig
 ## Features
 
 - **Workspace:** spaces in a sidebar, each usually a loaded project, renameable color-labeled tabs and nested splits, with busy and input indicators and desktop notifications. Sessions can optionally keep running after quit.
-- **Terminal:** built on a vendored [SwiftTerm](ThirdParty/SwiftTerm/PATCHES.md), with search, safe paste review, links, ligatures, inline images and an optional Metal renderer.
+- **Terminal:** built on a vendored [SwiftTerm](ThirdParty/SwiftTerm/PATCHES.md), with search, a keyboard [copy mode](docs/features/copy-mode.md) (⇧⌘C), safe paste review, links, ligatures, inline images and an optional Metal renderer.
 - **Shell integration:** zsh, bash and fish report their directory and exit status with no dotfile edits; jump between prompts with ⌘↑/⌘↓.
 - **Themes:** 10 editor-inspired families plus a JSON theme library, with separate light and dark slots and live preview, and an optional translucent, blurred pane background.
 - **Idle screensaver:** an optional animation (Digital Rain, Game of Life, Brian's Brain, Hex Spirals or ASCII Plasma) covers the focused pane after a delay you choose with no input or output; any key brings it back. See [Idle screensaver](docs/features/screensaver.md).

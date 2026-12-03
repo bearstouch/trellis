@@ -28,6 +28,7 @@ When another Trellis window, such as Settings, is in front, <kbd>⌘</kbd><kbd>W
 | Find Next / Find Previous | <kbd>⌘</kbd><kbd>G</kbd> / <kbd>⇧</kbd><kbd>⌘</kbd><kbd>G</kbd> |
 | Previous Prompt / Next Prompt | <kbd>⌘</kbd><kbd>↑</kbd> / <kbd>⌘</kbd><kbd>↓</kbd> |
 | Clear (the focused pane) | <kbd>⌘</kbd><kbd>K</kbd> |
+| Copy Mode (the focused pane) | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>C</kbd> |
 
 Previous Prompt and Next Prompt need [shell integration](shell-integration.md).
 

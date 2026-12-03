@@ -286,6 +286,7 @@ extension ShortcutAction {
         case .focusLeft, .focusRight, .focusUp, .focusDown: ["split pane"]
         case .findInPane, .findNext, .findPrevious: ["search"]
         case .clearPane: ["reset screen", "cls"]
+        case .copyMode: ["vi select keyboard yank", "copy text"]
         case .closePane: ["kill"]
         case .showHosts: ["ssh servers"]
         case .showProjects: ["folder", "workspace", "library"]
