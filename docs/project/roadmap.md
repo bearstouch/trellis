@@ -49,7 +49,7 @@ These pages are written but not agreed, and nothing in them is implemented. Each
 
 | Priority | Item | Reference |
 | --- | --- | --- |
-| P1 | Keyboard copy mode (block selection P2) | `FR-CM01`–`FR-CM13`, [Copy mode](../features/copy-mode.md) |
+| P1 | Keyboard copy mode: implemented; block selection (P2, `FR-CM08`) remains | `FR-CM01`–`FR-CM13`, [Copy mode](../features/copy-mode.md) |
 | P1 | Reopen closed panes, tabs and spaces, with an opt-in hold of closed sessions | `FR-UC01`–`FR-UC11`, [Reopen closed panes and tabs](../features/undo-close.md) |
 | P1 | Go Back / Go Forward through focus history | `FR-FH01`–`FR-FH08`, [Focus history](../features/focus-history.md) |
 | P1 | Swap and move panes, move tabs between spaces, balance splits, split before (header drag P2); covers the P1 "dragging tabs between spaces" item | `FR-MV01`–`FR-MV11`, [Rearranging panes and tabs](../features/pane-arrangement.md) |

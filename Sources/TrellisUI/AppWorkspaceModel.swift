@@ -1028,6 +1028,7 @@ public final class AppWorkspaceModel: ObservableObject {
         if restoreScrollback, !removed.isEmpty, let scrollbackStore { Task { await scrollbackStore.delete(sessionIDs: removed) } }
         onWorkspaceTransition?(previous, next)
         if let pendingPaste, pendingPaste.target != currentPasteTarget { cancelPaste() }
+        leaveCopyModeAfterLayoutChange(previous: previous, next: next)
         maximizedPanes = maximizedPanes.filter { tabID, paneID in next.tabs[tabID]?.root.paneIDs.contains(paneID) == true }
         canvasSizes = canvasSizes.filter { next.tabs[$0.key] != nil }
         if shellStates.keys.contains(where: { next.panes[$0] == nil }) { shellStates = shellStates.filter { next.panes[$0.key] != nil } }
@@ -2215,11 +2216,23 @@ public final class AppWorkspaceModel: ObservableObject {
         return TerminalPasteTarget(paneID: pane.id, sessionID: pane.sessionID)
     }
 
+    /// FR-CM02, FR-CM03: copy mode belongs to the focused pane. It ends when another pane, tab or space takes focus,
+    /// and when its pane moves to another tab.
+    private func leaveCopyModeAfterLayoutChange(previous: WorkspaceSnapshot, next: WorkspaceSnapshot) {
+        let active = presentation.activePane?.id
+        for (paneID, terminal) in terminals where terminal.copyModeActive {
+            func tab(_ snapshot: WorkspaceSnapshot) -> UUID? { snapshot.tabs.first { $0.value.root.paneIDs.contains(paneID) }?.key }
+            if paneID != active || tab(previous) != tab(next) { terminal.exitCopyMode() }
+        }
+    }
+
     public func requestPaste(_ input: TerminalPasteInput, paneID: UUID) {
         // `paste` writes to the PTY directly, past the terminal's own input suspension.
         guard !terminalInputBlocked, let target = currentPasteTarget, target.paneID == paneID,
             let session = snapshot.sessions[target.sessionID], let terminal = terminals[paneID]
         else { return }
+        // FR-CM02: refused while the pane is in copy mode, which stays on.
+        guard !terminal.copyModeActive else { return }
         let shell: String?
         switch session.launch {
         case .shell: shell = defaultShell

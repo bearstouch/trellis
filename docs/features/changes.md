@@ -17,7 +17,7 @@ it started in), from its top level. A `cd` into another repository, or focusing 
 | Totals row | **Uncommitted**: lines added and removed across every change, and the number of changed files |
 | Filter field | Narrows the tree to files whose path contains the text, ignoring case |
 | Tree | Folders, then files, by name. A folder with one folder and no files inside is merged with it (`docs/features`). Each folder shows the lines added and removed under it; each file shows its own, a status letter and, when staged, a staged mark |
-| Footer | The keys: ↩ Review, ⌥↩ Open in editor, ⇧⌘C Copy Path |
+| Footer | The keys: ↩ Review, ⌥↩ Open in editor, ⇧⌘C Copy Path (the Edit menu's Copy Mode, also ⇧⌘C, is disabled while the list has focus) |
 
 **Uncommitted** compares the working tree and the index with `HEAD`, so a file counts once whether its change is staged or
 not, and untracked files are listed (their lines count as added). Renames show as a deletion and an addition.

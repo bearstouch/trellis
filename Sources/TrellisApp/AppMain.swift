@@ -350,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.submenu?.addItem(withTitle: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.submenu?.addItem(withTitle: L("Paste Escaped Path"), action: NSSelectorFromString("pasteEscapedPath:"), keyEquivalent: "")
         edit.submenu?.addItem(withTitle: L("Select All"), action: #selector(selectAllText(_:)), keyEquivalent: "a")
+        edit.submenu?.addItem(item(.copyMode))
         edit.submenu?.addItem(.separator())
         for action in [ShortcutAction.findInPane, .findNext, .findPrevious] { edit.submenu?.addItem(item(action)) }
         edit.submenu?.addItem(.separator())
@@ -411,6 +412,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         let pane = presentation.activePane?.id
+        // FR-CM02: a shortcut that changes focus, tab, space or layout leaves copy mode first.
+        if Self.leavesCopyMode.contains(action) { model.activeTerminal?.exitCopyMode() }
         model.revealTerminalsForPaneAction(action)
         switch action {
         case .newSpace: newSpace()
@@ -436,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .previousPrompt: model.activeTerminal?.scrollToPrompt(forward: false)
         case .nextPrompt: model.activeTerminal?.scrollToPrompt(forward: true)
         case .clearPane: model.activeTerminal?.clear()
+        case .copyMode: model.activeTerminal?.toggleCopyMode()
         case .zoomIn: model.zoomTerminalFont(by: 1)
         case .zoomOut: model.zoomTerminalFont(by: -1)
         case .actualSize: model.zoomTerminalFont(by: 0, reset: true)
@@ -462,6 +466,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         default: break
         }
     }
+
+    private static let leavesCopyMode: Set<ShortcutAction> = [
+        .newSpace, .newTab, .closeTab, .deleteSpace, .splitLeftRight, .splitTopBottom, .focusLeft, .focusRight, .focusUp, .focusDown,
+        .resizeLeft, .resizeRight, .resizeUp, .resizeDown, .nextSpace, .previousSpace, .nextTab, .previousTab, .lockWorkspace,
+        .commandPalette, .jumpToDirectory, .selectTab1, .selectTab2, .selectTab3, .selectTab4, .selectTab5, .selectTab6, .selectTab7,
+        .selectTab8, .selectTab9
+    ]
 
     /// Find while an editor tab is shown searches the editor, giving it the keyboard first if needed.
     private func findInEditor(_ action: NSTextFinder.Action) {
@@ -507,6 +518,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let index = action.tabIndex { return presentation.visibleTabs.indices.contains(index) }
         switch action {
         case .findInPane, .findNext, .findPrevious, .clearPane: return model.activeTerminal != nil
+        // FR-CM01: only with the pane's grid focused, so the Files and Changes lists keep their own ⇧⌘C (Copy Path).
+        case .copyMode: return model.activeTerminal.map { window?.firstResponder === $0.view } == true
         // ⌘↑/⌘↓ stay text navigation while a field (rename, search) is editing.
         case .previousPrompt, .nextPrompt: return model.activeTerminal != nil && !(window?.firstResponder is NSText)
         case .splitLeftRight, .splitTopBottom:

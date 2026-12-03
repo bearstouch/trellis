@@ -98,6 +98,26 @@ final class KeyboardShortcutTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(KeyboardSettings.self, from: Data(#"{"optionAsMeta":false,"overrides":{}}"#.utf8)).shortcuts[.toggleSidebar], KeyChord("s", [.command, .control]))
     }
 
+    func testCopyModeDefaultIsShiftCommandC() {
+        XCTAssertEqual(ShortcutMap.defaults[.copyMode], KeyChord("c", [.command, .shift]))
+        XCTAssertEqual(ShortcutAction.copyMode.menu, .edit)
+        XCTAssertEqual(ShortcutAction.copyMode.title, "Copy Mode")
+        XCTAssertTrue(ShortcutMap.defaults.issues().isEmpty)
+        XCTAssertEqual(KeyChord("c", [.command, .shift]).description, "⇧⌘C")
+    }
+
+    func testCopyModeYieldsToSavedShiftCommandC() throws {
+        // Saved before ⇧⌘C became Copy Mode (FR-CM01): Split Top/Bottom keeps it and Copy Mode starts unbound.
+        let data = Data(#"{"optionAsMeta":false,"overrides":{"splitTopBottom":{"chord":{"key":"c","modifiers":3}}}}"#.utf8)
+        let loaded = try JSONDecoder().decode(KeyboardSettings.self, from: data)
+        XCTAssertEqual(loaded.shortcuts[.splitTopBottom], KeyChord("c", [.command, .shift]))
+        XCTAssertNil(loaded.shortcuts[.copyMode])
+        XCTAssertTrue(loaded.shortcuts.issues().isEmpty)
+        // The unbound default survives a round trip.
+        let again = try JSONDecoder().decode(KeyboardSettings.self, from: JSONEncoder().encode(loaded))
+        XCTAssertNil(again.shortcuts[.copyMode])
+    }
+
     func testClearDefaultsToCommandKAndYieldsToASavedChord() throws {
         XCTAssertEqual(ShortcutMap.defaults[.clearPane], KeyChord("k"))
         XCTAssertEqual(ShortcutAction.clearPane.menu, .edit)

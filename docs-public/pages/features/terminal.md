@@ -64,6 +64,32 @@ Right-click a pane for **Copy**, **Copy All Retained Text**, **Select All**, **P
 
 While a program captures the mouse (for example `vim` with mouse support on), clicks and double-clicks go to the program. Hold <kbd>⇧</kbd> while you drag to select the text yourself, then copy with <kbd>⌘</kbd><kbd>C</kbd>.
 
+### Copy mode
+
+Copy mode selects and copies text with the keyboard. Click in a pane and choose **Edit → Copy Mode** (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>C</kbd>): a block cursor appears on the text and the pane header reads **Copy mode**. If you had already selected something, the selection stays and the cursor starts at its end.
+
+| Keys | What they do |
+| --- | --- |
+| <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> or the arrow keys | Move by one character or line |
+| <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> (<kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd>) | Next word, previous word, end of word (capitals split on spaces only). A path such as `src/main.swift` is one word |
+| <kbd>0</kbd> <kbd>^</kbd> <kbd>$</kbd> | Start, first non-blank character, end of the line (a long line that wraps counts as one) |
+| <kbd>g</kbd> <kbd>G</kbd> | Oldest line still in the scrollback, last line |
+| <kbd>H</kbd> <kbd>M</kbd> <kbd>L</kbd> | Top, middle, bottom of the screen |
+| <kbd>⌃</kbd><kbd>U</kbd> <kbd>⌃</kbd><kbd>D</kbd>, <kbd>⌃</kbd><kbd>B</kbd> <kbd>⌃</kbd><kbd>F</kbd>, <kbd>Page Up</kbd> <kbd>Page Down</kbd> | Half a page, a full page |
+| <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> and a character, <kbd>;</kbd> <kbd>,</kbd> | Jump to that character on the line, repeat, repeat backwards |
+| <kbd>/</kbd> <kbd>?</kbd>, <kbd>n</kbd> <kbd>N</kbd> | Search down or up from the cursor in the find bar (Return jumps there), repeat, repeat the other way |
+| <kbd>[</kbd> <kbd>]</kbd> | Previous and next prompt, with [shell integration](shell-integration.md) |
+| <kbd>v</kbd>, <kbd>V</kbd> | Select characters, select whole lines (press again to stop selecting); <kbd>o</kbd> moves the other end |
+| <kbd>y</kbd> | Copy the selection and leave |
+| <kbd>Y</kbd>, <kbd>D</kbd> | Copy the cursor's whole line, or from the cursor to the end of the line, and leave |
+| <kbd>Esc</kbd> or <kbd>q</kbd> | Clear the selection; press again to leave |
+
+Type a number before a move to repeat it: <kbd>5</kbd><kbd>k</kbd> goes up five lines. Copy mode copies exactly what <kbd>⌘</kbd><kbd>C</kbd> would: plain text, wrapped lines joined.
+
+While copy mode is on, nothing you type reaches the program and paste is refused, but the program keeps running and its output keeps arriving. The view and your selection stay on the same text; the header adds **New output** when there is more below. Dragging with the mouse still selects, and the cursor goes where the drag ended. Leaving puts the view back where it was, or at the bottom if you moved away. Copy mode also ends when you switch panes, tabs or spaces, split a pane, lock Trellis, when the session ends, and when a full-screen program such as `vim` starts or quits.
+
+With VoiceOver, copy mode reads the line (or character) under the cursor as you move, what you selected, and "Copied".
+
 ### Copy from programs on a remote host
 
 !!! note "New in 1.3"

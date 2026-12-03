@@ -2,7 +2,7 @@
 
 Copy mode lets you select and copy terminal text without the mouse. Press ⇧⌘C in a pane: a cursor appears on the text, you move it with vi-style keys, select, and press `y` to copy.
 
-**Status: proposed (draft), not implemented.** All requirements here are P1, except FR-CM08 (block selection), which is P2.
+**Status: implemented** (FR-CM01–FR-CM07, FR-CM09–FR-CM13, P1). FR-CM08 (block selection, P2) is not implemented: ⌃V is ignored like any other unknown key. The manual checks below are pending.
 
 ## Requirements
 
@@ -43,6 +43,16 @@ Copy mode lets you select and copy terminal text without the mouse. Press ⇧⌘
 
 Word characters are letters, digits and `_`, plus the characters smart selection treats as part of a path (`/`, `.`, `-`, `~`, FR-C06), so `w` steps over `src/main.swift` as one word. Unknown keys are ignored without a beep.
 
+## Implementation notes
+
+- The motions, counts, selections and eviction rules live in Core (`CopyModeState` over the `CopyModeGrid` protocol, `Sources/TrellisCore/CopyMode.swift`); the terminal side (`TerminalCopyMode`, `Sources/TrellisTerminal/TerminalCopyMode.swift`) reads the engine's rows, draws the cursor and applies the effects.
+- Keys are kept from the PTY by overriding the view's `keyDown`, `keyUp`, `flagsChanged` and `insertText`, so key releases and modifier changes (which the kitty keyboard protocol reports) and Character Viewer input are dropped too. SwiftTerm's `keyDown`, `keyUp` and `flagsChanged` were made `open` for this (`ThirdParty/SwiftTerm/PATCHES.md`). Terminal replies (cursor reports, device attributes) are not keys and still reach the program.
+- Mouse reporting is turned off while copy mode is on, so a drag selects instead of reaching the program, and output no longer clears the selection.
+- The cursor, the selection's anchor, the view's top row and the entry position are found again after output by their line objects (and the engine's trimmed-line count), which also covers rows dropped by the 16 MiB cap. A screen row a program rewrites in place keeps its row. Resizing and font changes keep logical text offsets (`TerminalTextMap`).
+- On the alternate screen the scroll wheel is ignored (the engine would turn it into arrow keys), shell-integration prompt clicks are turned off, and the release of the key that left copy mode is dropped too. Mouse motion reports (mode 1003) still reach the program: SwiftTerm's `mouseMoved` can't be overridden without another engine patch.
+- The program's own cursor stays drawn where the program put it; the copy-mode cursor is a separate block above the grid.
+- Copy-mode search reuses the pane's find bar. While typing, the bar highlights matches as usual; Return moves the copy-mode cursor from its position (wrapping around), and Escape puts copy mode's selection back.
+
 ## Persistence and privacy
 
 Nothing is saved. Copy mode has no setting other than its shortcut, which is stored with the other shortcuts under `keyboard.settings`. Selected text goes only to the general pasteboard, on `y`, `Y` or `D`. Text read for VoiceOver is not logged.
@@ -59,16 +69,17 @@ Motions are implemented in Core over a small text-grid protocol (rows of graphem
 
 | Test class | Tests | Covers |
 | --- | --- | --- |
-| `CopyModeTests` (new, TrellisCoreTests) | `testBasicMotionsMoveByCellAndLine`, `testCountRepeatsMotionAndCapsAt9999`, `testZeroIsLineStartUnlessAfterDigit`, `testWordMotionsTreatPathAsOneWord`, `testBigWordMotionsSplitOnWhitespaceOnly`, `testWideCharacterIsOneStop`, `testLineStartAndEndFollowSoftWraps`, `testScreenRelativeMotionsHML`, `testHalfAndFullPageMotions`, `testFindCharacterAndRepeatBothDirections`, `testSelectionSwapEndsWithO`, `testSameSelectionKeyTwiceClears`, `testUnknownKeysAreIgnored` | FR-CM04, FR-CM05 |
-| `CopyModeReviewTests` (new, TrellisCoreTests) | `testCursorClampsToOldestLineWhenEvicted`, `testSelectionCutThenClearedByEviction`, `testEscapeClearsSelectionBeforeLeaving` | FR-CM03, FR-CM09 |
-| `TerminalCopyModeTests` (new, TrellisTerminalTests) | `testNoKeyReachesPTYWhileInCopyMode`, `testYankUsesSameTextAsCommandC`, `testYankLineJoinsSoftWrappedRows`, `testCopyToEndOfLine`, `testSelectionStaysOnTextWhileOutputArrives`, `testAlternateScreenSwitchEndsCopyMode`, `testSessionExitEndsCopyMode`, `testReflowKeepsCursorOnSameText`, `testPromptJumpUsesIntegrationMarks`, `testPromptJumpWithoutMarksDoesNothing`, `testLeavingRestoresEntryScrollPosition`, `testBlockSelectionCopiesColumnsPerRow` (P2) | FR-CM02, FR-CM03, FR-CM06–FR-CM09 |
-| `TerminalSearchTests` | `testCopyModeSearchStartsFromCursor`, `testCopyModeRepeatSearchReverses` | FR-CM07 |
+| `CopyModeTests` (TrellisCoreTests) | `testBasicMotionsMoveByCellAndLine`, `testCountRepeatsMotionAndCapsAt9999`, `testZeroIsLineStartUnlessAfterDigit`, `testWordMotionsTreatPathAsOneWord`, `testBigWordMotionsSplitOnWhitespaceOnly`, `testWideCharacterIsOneStop`, `testLineStartAndEndFollowSoftWraps`, `testScreenRelativeMotionsHML`, `testHalfAndFullPageMotions`, `testFindCharacterAndRepeatBothDirections`, `testSelectionSwapEndsWithO`, `testSameSelectionKeyTwiceClears`, `testUnknownKeysAreIgnored` | FR-CM04, FR-CM05 |
+| `CopyModeReviewTests` (TrellisCoreTests) | `testCursorClampsToOldestLineWhenEvicted`, `testSelectionCutThenClearedByEviction`, `testEscapeClearsSelectionBeforeLeaving` | FR-CM03, FR-CM09 |
+| `TerminalCopyModeTests` (TrellisTerminalTests) | `testNoKeyReachesPTYWhileInCopyMode`, `testYankUsesSameTextAsCommandC`, `testYankLineJoinsSoftWrappedRows`, `testCopyToEndOfLine`, `testSelectionStaysOnTextWhileOutputArrives`, `testEvictionMovesCursorAndClearsSelection`, `testAlternateScreenSwitchEndsCopyMode`, `testSessionExitEndsCopyMode`, `testReflowKeepsCursorOnSameText`, `testPromptJumpUsesIntegrationMarks`, `testPromptJumpWithoutMarksDoesNothing`, `testLeavingRestoresEntryScrollPosition`, `testEnteringKeepsSelectionAndMouseDragKeepsMode`, `testLayoutKeysAreReadFromTheEvent`, `testCopyModeAnnouncements`, `testLongSelectionAnnouncesCharacterCount`, `testCopyModeCursorIsSteadyAndOutlinesWithContrast`, `testNoWheelClickOrKeyReleaseReachesPTYAroundCopyMode` | FR-CM02–FR-CM06, FR-CM09–FR-CM11 |
+| `TerminalSearchTests` | `testCopyModeSearchStartsFromCursor`, `testCopyModeRepeatSearchReverses`, `testCopyModeRepeatSearchCountWrapsAround` | FR-CM07 |
 | `TerminalCopyTests` | `testCopyModeYankStripsEscapeSequences` | FR-CM06 |
 | `KeyboardShortcutTests` | `testCopyModeDefaultIsShiftCommandC`, `testCopyModeYieldsToSavedShiftCommandC` | FR-CM01 |
-| `WorkspacePasteTests` | `testPasteRefusedWhileFocusedPaneInCopyMode` | FR-CM02 |
-| `KeyboardAccessibilityTests` | `testCopyModeAnnouncements`, `testLongSelectionAnnouncesCharacterCount`, `testCopyModeLabelHasSymbolAndText`, `testCopyModeCursorSteadyUnderReduceMotion` | FR-CM10, FR-CM11 |
+| `WorkspacePasteTests` | `testPasteRefusedWhileFocusedPaneInCopyMode` (also: focusing another pane and locking end the mode) | FR-CM02, FR-CM03 |
 | `AutomationSessionTests` | `testSendInputReachesPaneInCopyMode` | FR-CM13 |
 | `LocalizationTests` | existing key check covers the new strings | FR-CM12 |
+
+Not automated: the menu item's enabled state by first responder (Files and Changes keep ⇧⌘C), the header label's look, and the cursor under every theme; these are in the manual checks. `testBlockSelectionCopiesColumnsPerRow` waits for FR-CM08.
 
 ## Manual checks
 
@@ -76,6 +87,8 @@ Motions are implemented in Core over a small text-grid protocol (rows of graphem
 - Non-US keyboard layouts (Portuguese, German) for `[`, `]`, `$`, `^` and `/` (they need Option or Shift there): **pending**.
 - Contrast of the copy-mode cursor under every bundled theme and Increase Contrast (FR-CM10): **pending**.
 - Behaviour while a 10 MiB/s flood scrolls the pane (FR-CM09): **pending**.
+- ⇧⌘C in the native app: enters and leaves copy mode in a focused pane, and still copies a path with the Files or Changes list focused (FR-CM01): **pending**.
+- The pane header's "Copy mode" label, "New output" and "No prompt marks" in Trellis Light and Dark, and the cursor outlined in an inactive window (FR-CM10): **pending**.
 
 ## Not included
 

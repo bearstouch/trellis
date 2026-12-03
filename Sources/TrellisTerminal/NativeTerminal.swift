@@ -13,6 +13,12 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     @Published public var searchQuery = ""
     @Published public private(set) var searchStatus = ""
     @Published public private(set) var searchFocusRequest = UUID()
+    /// Copy mode is on (FR-CM): the pane header says so, and paste is refused.
+    @Published public private(set) var copyModeActive = false
+    /// "New output" or "No prompt marks" beside the header's Copy mode label.
+    @Published public private(set) var copyModeNotice: String?
+    /// The find bar was opened by copy mode's `/` or `?`: Return moves the copy-mode cursor (FR-CM07).
+    private var copySearchForward: Bool?
     private var hasSearchMatch = false
     private var applyingAppearance = false
     private let paneSearch = PaneTextSearch()
@@ -107,6 +113,11 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         surface.canAcceptFileDrop = { [weak self] in self?.acceptsFileDrop == true }
         surface.registerForDraggedTypes([.fileURL])
         surface.onSearchRequested = { [weak self] in self?.showSearch() }
+        surface.copyMode.onChange = { [weak self] in self?.copyModeChanged() }
+        surface.copyMode.onSearchRequested = { [weak self] forward in
+            self?.showSearch()
+            self?.copySearchForward = forward
+        }
         surface.onContentsChanged = { [weak self] in self?.invalidateSearchForOutput() }
         surface.onBell = { [weak self] in if self?.isReplaying == false { self?.onAttentionRequested?() } }
         surface.doubleClickSelection = { [weak surface] position in
@@ -220,9 +231,13 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         let bookmark = TerminalSelectionBookmark(terminalView)
         let font = NativeTerminalFont.font(NativeTerminalFont.choice(for: settings.fontName), size: settings.fontSize)
         if terminalView.font != font {
-            terminalView.getTerminal().reflowCursorLine = true
-            terminalView.font = font
-            terminalView.getTerminal().reflowCursorLine = false
+            let change = {
+                self.terminalView.getTerminal().reflowCursorLine = true
+                self.terminalView.font = font
+                self.terminalView.getTerminal().reflowCursorLine = false
+            }
+            // Copy mode's cursor keeps its text across the reflow (FR-CM09).
+            if let mode = terminalView.activeCopyMode { mode.reflow(change) } else { change() }
             paneSearch.reset()
         }
         // Each property redraws only when its value changes; none resizes the grid.
@@ -240,6 +255,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
             terminalView.scrollback = TerminalScrollback(budget: ScrollbackBudget(lineLimit: settings.scrollbackLines), historyEvicted: evicted)
             terminalView.changeScrollback(settings.scrollbackLines)
             terminalView.scrollback.enforce(on: terminalView)
+            terminalView.activeCopyMode?.outputArrived()
         }
         bookmark?.restore(in: terminalView)
         backgroundOpacity = settings.backgroundOpacity
@@ -296,16 +312,51 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// Clears the pane's scrollback and the screen above the prompt (FR-C07); the session is untouched.
     public func clear() { terminalView.clearTerminal(nil) }
     public func showSearch() {
+        copySearchForward = nil
         searchVisible = true
         searchFocusRequest = UUID()
         searchStatus = searchQuery.isEmpty ? historyNoticeText : L("Search again") + " · " + historyNoticeText
     }
     public func closeSearch() {
+        copySearchForward = nil
         searchVisible = false
         terminalView.clearSearch()
         paneSearch.reset()
         hasSearchMatch = false
+        // Escape from a copy-mode search returns to the cursor where it was.
+        terminalView.activeCopyMode?.refresh()
         if terminalView.window?.makeFirstResponder(terminalView) == true { onFocused?() }
+    }
+    /// Return in the find bar. A search opened by copy mode moves its cursor to the next match from it and closes the
+    /// bar, keeping copy mode; without a match the bar stays open (FR-CM07).
+    public func submitSearch() {
+        guard let forward = copySearchForward, let mode = terminalView.activeCopyMode else { findInPane(); return }
+        if mode.search(searchQuery, forward: forward) {
+            closeSearch()
+        } else {
+            searchStatus = L("No match") + " · " + historyNoticeText
+        }
+    }
+
+    // MARK: Copy mode (FR-CM)
+
+    public func toggleCopyMode() { if copyModeActive { exitCopyMode() } else { enterCopyMode() } }
+    public func enterCopyMode() {
+        guard !adapter.isDetached else { return }
+        if searchVisible { closeSearch() }
+        terminalView.copyMode.enter()
+    }
+    public func exitCopyMode() { terminalView.activeCopyMode?.exit() }
+    private func copyModeChanged() {
+        let mode = terminalView.copyMode
+        if copyModeActive != mode.isActive { copyModeActive = mode.isActive }
+        let notice: String? =
+            switch mode.notice {
+            case .newOutput: L("New output")
+            case .noPromptMarks: L("No prompt marks")
+            case nil: nil
+            }
+        if copyModeNotice != notice { copyModeNotice = notice }
     }
     @discardableResult
     public func findInPane(forward: Bool = true, reset: Bool = false) -> Bool {
@@ -332,6 +383,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         return winsize(ws_row: UInt16(clamping: terminal.rows), ws_col: UInt16(clamping: terminal.cols), ws_xpixel: 0, ws_ypixel: 0)
     }
     private func processTerminated(exitCode: Int32?) {
+        exitCopyMode()
         passwordCheck?.cancel(); passwordCheck = nil
         updatePasswordPrompt(false)
         onExit?(exitCode)
@@ -679,7 +731,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     }
     public func setTerminalTitle(source: TerminalView, title: String) {}
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    public func scrolled(source: TerminalView, position: Double) {}
+    public func scrolled(source: TerminalView, position: Double) { terminalView.activeCopyMode?.viewScrolled() }
     public func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
 
