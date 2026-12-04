@@ -114,6 +114,35 @@ final class BrokerSessionClientReviewTests: XCTestCase {
         await client.detach()
     }
 
+    /// A Sparkle update moves the old bundle into its cache instead of deleting it, so the running broker's file still
+    /// resolves, elsewhere. Started as our helper's path, it is reported as replaced (not busy) and can be stopped.
+    func testABrokerWhoseHelperAnUpdateMovedAwayCanBeStopped() async throws {
+        let original = try makeLauncher()
+        let base = original.stateDirectory.deletingLastPathComponent()
+        let install = base.appendingPathComponent("installed-\(UUID())"), cache = base.appendingPathComponent("update-cache-\(UUID())")
+        for directory in [install, cache] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        defer { for directory in [install, cache] { try? FileManager.default.removeItem(at: directory) } }
+        let helper = install.appendingPathComponent(BrokerProtocol.helperName).path
+        try FileManager.default.copyItem(atPath: original.helperPath, toPath: helper)
+        let launcher = BrokerLauncher(stateDirectory: original.stateDirectory, helperPath: helper, clientPath: original.clientPath, idleExit: 5)
+        let socket = try launcher.spawn()
+        launcher.publish(socketPath: socket)
+        // The update: the old helper moves to the cache, the new one lands where it was.
+        try FileManager.default.moveItem(atPath: helper, toPath: cache.appendingPathComponent(BrokerProtocol.helperName).path)
+        try FileManager.default.copyItem(atPath: original.helperPath, toPath: helper)
+
+        let client = BrokerSessionClient(launcher: launcher)
+        let status = await client.status()
+        XCTAssertEqual(status, .replaced)
+        let listing = await client.existingSessions()
+        XCTAssertEqual(listing, .incompatible, "Launch offers to stop it")
+        await client.stopIncompatibleBroker()
+        XCTAssertFalse(BrokerFiles.isOwnedSocket(socket), "The moved broker exited")
+        let started = await client.prepare()
+        XCTAssertTrue(started, "The next session starts a broker from the new helper")
+        await client.detach()
+    }
+
     /// An answering socket of another program is still left alone: neither replaced nor stopped.
     func testAPeerThatIsNotOurHelperIsNeverTreatedAsReplaced() async throws {
         let launcher = try makeLauncher()

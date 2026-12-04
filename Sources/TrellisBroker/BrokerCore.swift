@@ -190,14 +190,26 @@ public enum BrokerFiles {
         return path == expected
     }
 
-    /// A peer of our user whose executable no longer resolves (deleted, or replaced by an update while it ran) but whose
-    /// process name is still the last component of `executable`: a helper started by an earlier copy of this app.
+    /// A helper started by an earlier copy of this app, whose process name is still the last component of `executable`
+    /// but whose file isn't there any more: deleted, or moved away by an update while it ran (Sparkle moves the old bundle
+    /// into its cache, so the file still resolves, elsewhere). The moved case also needs it to have been started from
+    /// `executable`, so a broker started from another copy of the app (moved, translocated) is never taken for one.
     public static func peerIsReplaced(_ fd: Int32, executable: String) -> Bool {
-        guard let pid = peerPID(fd), executablePath(pid: pid) == nil else { return false }
-        var buffer = [CChar](repeating: 0, count: 256)
-        let length = trellis_process_name(pid, &buffer, buffer.count)
-        guard length > 0 else { return false }
-        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self) == lastComponent(executable)
+        guard let pid = peerPID(fd), processName(pid: pid) == lastComponent(executable) else { return false }
+        guard let current = executablePath(pid: pid) else { return true }
+        guard let expected = realPath(executable), current != expected, let started = startPath(pid: pid) else { return false }
+        return started == executable || realPath(started) == expected
+    }
+
+    static func processName(pid: pid_t) -> String? { processString(pid, trellis_process_name) }
+    /// The path the process was started from; it stays put when its executable is moved.
+    static func startPath(pid: pid_t) -> String? { processString(pid, trellis_process_start_path) }
+
+    private static func processString(_ pid: pid_t, _ read: (pid_t, UnsafeMutablePointer<CChar>?, Int) -> Int) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = read(pid, &buffer, buffer.count)
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// The resolved executable of a peer running as our user.

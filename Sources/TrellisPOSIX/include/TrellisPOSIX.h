@@ -28,6 +28,9 @@ long trellis_executable_path(pid_t pid, char *buffer, size_t size);
 /// A live process's short name (Darwin `p_comm`, Linux `/proc/<pid>/comm`), NUL-terminated. Returns its length or -1.
 /// Still known when its executable was deleted or replaced, unlike the path.
 long trellis_process_name(pid_t pid, char *buffer, size_t size);
+/// The path a live process was started from (Darwin: the exec path in `KERN_PROCARGS2`; Linux: argv[0]), NUL-terminated.
+/// Returns its length or -1. Unlike the executable path, it doesn't follow the file when it is moved.
+long trellis_process_start_path(pid_t pid, char *buffer, size_t size);
 int trellis_set_window_size(int fd, unsigned short columns, unsigned short rows);
 /// Cryptographically random bytes. Returns 0 or an errno.
 int trellis_random_bytes(void *buffer, size_t count);

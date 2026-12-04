@@ -123,7 +123,7 @@ public enum UninstallPlanner {
     public static let keychainServices = [keychainService, "Trellis SSH Host"]
     /// Before removing anything: sessions kept after quit (FR-R03) live in `trellis-broker`, outside the app.
     public static let firstStep =
-        "Open Trellis, quit it and choose Stop Sessions, so no kept session or trellis-broker helper keeps running (or end them with: pkill -HUP -x trellis-broker)."
+        "Open Trellis, quit it and choose Stop Sessions, so no kept session or trellis-broker helper keeps running (or end them with: pkill -TERM -x trellis-broker)."
 
     public static func items(home: String, bundleIdentifier: String = "com.bearstouch.trellis", cliLink: String? = nil) -> [Item] {
         // Migration copies, never moves, the previous identity's data, so its folders are listed too.
