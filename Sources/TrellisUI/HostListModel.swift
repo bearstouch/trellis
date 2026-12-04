@@ -15,6 +15,12 @@ public final class HostListModel: ObservableObject {
 
     public init(library: HostLibrary) { self.library = library }
 
+    /// The new-host default for the post-quantum requirement (FR-H10); set by the app to follow Settings.
+    public var newHostsRequirePostQuantum: () -> Bool = { false }
+
+    /// The starting draft of a host created in the editor, through the API or by discovery.
+    public func newDraft() -> HostDraft { HostDraft(requirePostQuantum: newHostsRequirePostQuantum()) }
+
     /// The remote helper on each host (FR-RW17); nil hides its actions.
     public var remote: RemoteHostsModel?
 
@@ -101,7 +107,7 @@ public final class HostListModel: ObservableObject {
 
     public func importAliases(_ aliases: [String]) async -> HostLibraryError? {
         var failure: HostLibraryError?
-        do { _ = try await library.importAliases(aliases) } catch { failure = error }
+        do { _ = try await library.importAliases(aliases, requirePostQuantum: newHostsRequirePostQuantum()) } catch { failure = error }
         await refresh()
         return failure
     }

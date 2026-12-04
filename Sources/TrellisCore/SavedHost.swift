@@ -12,9 +12,11 @@ public struct SavedHost: Identifiable, Equatable, Codable, Sendable {
     public var port: Int?
     public var identityFile: String?
     public var tags: [String]
+    /// Limits every ssh for the host to post-quantum hybrid key exchange (FR-H10).
+    public var requirePostQuantum: Bool
     public var revision: UInt64
     /// Advances only when a launch-affecting field (destination, user, port,
-    /// identity file) changes. Automation host approvals bind to it.
+    /// identity file, post-quantum requirement) changes. Automation host approvals bind to it.
     public var connectionRevision: UInt64
     /// Set while a password for this host is stored in the Keychain (FR-H06).
     public var savedPassword: SavedPasswordPolicy?
@@ -22,11 +24,11 @@ public struct SavedHost: Identifiable, Equatable, Codable, Sendable {
     public init(id: UUID, draft: HostDraft.Valid, revision: UInt64, connectionRevision: UInt64? = nil, savedPassword: SavedPasswordPolicy? = nil) {
         self.id = id; self.revision = revision; self.connectionRevision = connectionRevision ?? revision
         name = draft.name; destination = draft.destination; user = draft.user
-        port = draft.port; identityFile = draft.identityFile; tags = draft.tags
+        port = draft.port; identityFile = draft.identityFile; tags = draft.tags; requirePostQuantum = draft.requirePostQuantum
         self.savedPassword = savedPassword
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, destination, user, port, identityFile, tags, revision, connectionRevision, savedPassword }
+    private enum CodingKeys: String, CodingKey { case id, name, destination, user, port, identityFile, tags, requirePostQuantum, revision, connectionRevision, savedPassword }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -37,19 +39,42 @@ public struct SavedHost: Identifiable, Equatable, Codable, Sendable {
         port = try values.decodeIfPresent(Int.self, forKey: .port)
         identityFile = try values.decodeIfPresent(String.self, forKey: .identityFile)
         tags = try values.decode([String].self, forKey: .tags)
+        // Hosts saved before FR-H10 keep their exact ssh arguments.
+        requirePostQuantum = try values.decodeIfPresent(Bool.self, forKey: .requirePostQuantum) ?? false
         revision = try values.decode(UInt64.self, forKey: .revision)
         // Older host files have no separate connection revision.
         connectionRevision = try values.decodeIfPresent(UInt64.self, forKey: .connectionRevision) ?? revision
         savedPassword = try values.decodeIfPresent(SavedPasswordPolicy.self, forKey: .savedPassword)
     }
 
+    /// Older readers ignore the key, so it is written only when set and an unchanged host keeps its exact bytes.
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id); try values.encode(name, forKey: .name); try values.encode(destination, forKey: .destination)
+        try values.encodeIfPresent(user, forKey: .user); try values.encodeIfPresent(port, forKey: .port)
+        try values.encodeIfPresent(identityFile, forKey: .identityFile); try values.encode(tags, forKey: .tags)
+        if requirePostQuantum { try values.encode(true, forKey: .requirePostQuantum) }
+        try values.encode(revision, forKey: .revision); try values.encode(connectionRevision, forKey: .connectionRevision)
+        try values.encodeIfPresent(savedPassword, forKey: .savedPassword)
+    }
+
     /// True when both hosts would spawn the same ssh arguments.
     public func sameConnection(as other: SavedHost) -> Bool { connectionLaunch == other.connectionLaunch }
+
+    /// True when both hosts reach the same server as the same user and key, whatever the key exchange
+    /// (FR-H09, FR-H10): a saved password belongs to this, not to the full argument list.
+    public func sameServer(as other: SavedHost) -> Bool {
+        destination == other.destination && user == other.user && port == other.port && identityFile == other.identityFile
+    }
+
+    /// The hybrid post-quantum key exchanges FR-H10 allows, in preference order: ML-KEM-768 (OpenSSH 9.9+), then
+    /// sntrup761 (OpenSSH 9.0+). Each is combined with X25519.
+    public static let postQuantumKexAlgorithms = ["mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"]
 
     public var draft: HostDraft {
         HostDraft(
             name: name, destination: destination, user: user ?? "", port: port.map(String.init) ?? "",
-            identityFile: identityFile ?? "", tags: tags.joined(separator: ", "))
+            identityFile: identityFile ?? "", tags: tags.joined(separator: ", "), requirePostQuantum: requirePostQuantum)
     }
 
     /// The launch frozen into a session when it starts. Options precede `--`, so
@@ -64,6 +89,8 @@ public struct SavedHost: Identifiable, Equatable, Codable, Sendable {
         if let port { arguments += ["-p", String(port)] }
         if let user { arguments += ["-l", user] }
         if let identityFile { arguments += ["-i", identityFile] }
+        // A command-line option beats every ssh_config, including macOS's classical-first crypto.conf.
+        if requirePostQuantum { arguments += ["-o", "KexAlgorithms=" + Self.postQuantumKexAlgorithms.joined(separator: ",")] }
         return arguments
     }
 
@@ -117,10 +144,13 @@ public struct HostDraft: Equatable, Sendable {
     public var port: String
     public var identityFile: String
     public var tags: String
+    public var requirePostQuantum: Bool
 
-    public init(name: String = "", destination: String = "", user: String = "", port: String = "", identityFile: String = "", tags: String = "") {
+    public init(
+        name: String = "", destination: String = "", user: String = "", port: String = "", identityFile: String = "", tags: String = "", requirePostQuantum: Bool = false
+    ) {
         self.name = name; self.destination = destination; self.user = user
-        self.port = port; self.identityFile = identityFile; self.tags = tags
+        self.port = port; self.identityFile = identityFile; self.tags = tags; self.requirePostQuantum = requirePostQuantum
     }
 
     public struct Valid: Equatable, Sendable {
@@ -130,6 +160,7 @@ public struct HostDraft: Equatable, Sendable {
         public let port: Int?
         public let identityFile: String?
         public let tags: [String]
+        public let requirePostQuantum: Bool
     }
 
     /// `isRegularFile` checks the identity path without reading its contents.
@@ -204,6 +235,6 @@ public struct HostDraft: Equatable, Sendable {
         guard errors.isEmpty else { throw HostValidationError(fields: errors) }
         return Valid(
             name: name, destination: destination, user: user.isEmpty ? nil : user, port: port,
-            identityFile: identity.isEmpty ? nil : identity, tags: tags)
+            identityFile: identity.isEmpty ? nil : identity, tags: tags, requirePostQuantum: requirePostQuantum)
     }
 }

@@ -56,6 +56,8 @@ public enum PortableDocument {
                 if let user = host.user { object["user"] = .string(user) }
                 if let port = host.port { object["port"] = .number(Double(port)) }
                 if let identity = host.identityFile { object["identityFile"] = .string(identity) }
+                // Written only when set (FR-H10): older builds still import the rest, and refuse (rather than drop) a requirement.
+                if host.requirePostQuantum { object["requirePostQuantum"] = .bool(true) }
                 return .object(object)
             })
         // In the library's JSON form; folders a project was launched in belong to this Mac and its hosts, so they stay.
@@ -65,7 +67,7 @@ public enum PortableDocument {
 
     // MARK: Import
 
-    public static func parse(_ value: JSONValue) -> Result<Parsed, LayoutParseError> {
+    public static func parse(_ value: JSONValue, newHostsRequirePostQuantum: Bool = false) -> Result<Parsed, LayoutParseError> {
         func failure(_ message: String) -> Result<Parsed, LayoutParseError> { .failure(LayoutParseError(issues: [LayoutIssue(key: nil, message)])) }
         guard case .object(let root) = value else { return failure("The file is not a Trellis export.") }
         guard root["format"] == .string(format) else { return failure("The file is not a Trellis portable export.") }
@@ -79,7 +81,7 @@ public enum PortableDocument {
         if case .array(let entries)? = root["hosts"] {
             guard entries.count <= 1_000 else { return failure("Exports are limited to 1,000 hosts.") }
             for (index, entry) in entries.enumerated() {
-                guard case .object(let fields) = entry, Set(fields.keys).isSubset(of: ["id", "name", "destination", "user", "port", "identityFile", "tags"]),
+                guard case .object(let fields) = entry, Set(fields.keys).isSubset(of: ["id", "name", "destination", "user", "port", "identityFile", "tags", "requirePostQuantum"]),
                     case .string(let name)? = fields["name"], case .string(let destination)? = fields["destination"]
                 else { return failure("Host \(index + 1) is malformed.") }
                 // Version 1 layouts refer to hosts by `id`; version 2 has nothing that refers to them.
@@ -101,7 +103,18 @@ public enum PortableDocument {
                 if case .array(let values)? = fields["tags"] {
                     tags = values.compactMap { if case .string(let tag) = $0, !tag.contains(",") { tag } else { nil } }.joined(separator: ",")
                 }
-                hosts.append(PortableHost(reference: reference, draft: HostDraft(name: name, destination: destination, user: text("user"), port: port, identityFile: text("identityFile"), tags: tags)))
+                // A host without the key takes this Mac's new-host default, which can only make it stricter.
+                var requirePostQuantum = newHostsRequirePostQuantum
+                if let raw = fields["requirePostQuantum"] {
+                    guard case .bool(let value) = raw else { return failure("Host \(index + 1) is malformed.") }
+                    requirePostQuantum = value
+                }
+                hosts.append(
+                    PortableHost(
+                        reference: reference,
+                        draft: HostDraft(
+                            name: name, destination: destination, user: text("user"), port: port, identityFile: text("identityFile"), tags: tags,
+                            requirePostQuantum: requirePostQuantum)))
             }
         } else if root["hosts"] != nil {
             return failure("hosts must be an array.")

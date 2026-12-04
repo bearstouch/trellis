@@ -1540,6 +1540,14 @@ public struct LaunchSettingsView: View {
                     }
                     .accessibilityIdentifier("settings.clipboardWriteAccess")
                 }
+                Section(L("SSH hosts")) {
+                    Toggle(isOn: appearanceSetting(\.newHostsRequirePostQuantum)) {
+                        SettingsLabel(
+                            L("New SSH hosts require safe connections"),
+                            help: L("Hosts you add from now on start with post-quantum key exchange required. Saved hosts keep their own setting, which you can change in the host library."))
+                    }
+                    .accessibilityIdentifier("settings.newHostsRequirePostQuantum")
+                }
             }
             .settingsFormStyle()
             SettingsFooter(message: message.isEmpty ? nil : message) {

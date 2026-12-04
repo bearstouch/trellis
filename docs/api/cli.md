@@ -89,7 +89,7 @@ Lookups follow `nextCursor` to the end. A name that matches several resources ex
 | `agent respond` | `agent.respond` | `--session --action approve\|reject\|reply [--text T] [--expected-state S]` |
 | `host list` | `host.list` | `[--query TEXT] [--tags a,b]` |
 | `host get` / `delete` | `host.get` / `delete` | `--host` |
-| `host create` | `host.create` | `--name --destination [--user] [--port] [--identity-file] [--tags]` |
+| `host create` | `host.create` | `--name --destination [--user] [--port] [--identity-file] [--tags] [--require-post-quantum true\|false]` |
 | `host update` | `host.update` | `--host` plus any of the create fields |
 | `host connect` | `host.connect` | `--host`, and one of `--space SPACE` (a new tab), `--split PANE [--axis x\|y]`, `--new-space [--name NAME]` |
 | `remote open` | `remote.open` | `--host [--name NAME] [--start]` |

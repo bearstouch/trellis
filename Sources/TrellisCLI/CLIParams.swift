@@ -183,6 +183,12 @@ enum CLIParams {
             if command.verb == "update" { params["id"] = try host() }
             set("name", "name"); set("destination", "destination"); set("user", "user"); set("identityFile", "identity-file")
             params["port"] = try number("port", integer: true); params["tags"] = list("tags")
+            switch command.value("require-post-quantum") {
+            case nil: break
+            case "true": params["requirePostQuantum"] = .bool(true)
+            case "false": params["requirePostQuantum"] = .bool(false)
+            default: throw CLIFailure.arguments("--require-post-quantum expects true or false.")
+            }
         case "host connect": params["hostId"] = try host(); params["placement"] = try placement(newSpace: true, pane: false)
         case "agent list":
             if let machine = command.value("machine") {

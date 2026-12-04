@@ -93,8 +93,8 @@ enum CLIHelp {
         "host": [
             "list": Command("[--query TEXT] [--tags TAGS]"),
             "get": Command("--host HOST"),
-            "create": Command("--name NAME --destination DEST [--user USER] [--port PORT] [--identity-file PATH] [--tags TAGS]"),
-            "update": Command("--host HOST [--name NAME] [--destination DEST] [--user USER] [--port PORT] [--identity-file PATH] [--tags TAGS]"),
+            "create": Command("--name NAME --destination DEST [--user USER] [--port PORT] [--identity-file PATH] [--tags TAGS] [--require-post-quantum true|false]"),
+            "update": Command("--host HOST [--name NAME] [--destination DEST] [--user USER] [--port PORT] [--identity-file PATH] [--tags TAGS] [--require-post-quantum true|false]"),
             "delete": Command("--host HOST"),
             "connect": Command("--host HOST --space SPACE", "--host HOST --split PANE [--axis x|y]", "--host HOST --new-space [--name NAME]")
         ],
@@ -225,6 +225,7 @@ enum CLIHelp {
         "query": Option("TEXT", "Only items that match every word of TEXT"),
         "ratio": Option("RATIO", "First child's share, 0.1 to 0.9"),
         "replace": Option("Replace an installed custom theme with the same ID"),
+        "require-post-quantum": Option("true|false", "Allow only post-quantum hybrid SSH key exchange (FR-H10)"),
         "resolved": Option("Export the resolved palette"),
         "resource": Option("ID", "Only events for this resource UUID (repeatable)"),
         "restore": Option("Restore the pane instead of maximizing it"),

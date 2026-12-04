@@ -21,6 +21,7 @@ To change a host, select it, edit its fields and choose **Save Changes**. Change
 | **Identity file (optional)** | The absolute path to a private key. **Choose…** picks one in Finder. Trellis stores only the path, never the key. |
 | **Tags (comma-separated)** | Words to search and filter by, such as `prod, api`. |
 | **Password (optional)** | A password saved in your Keychain. See [Saved passwords](#saved-passwords). |
+| **Require safe connections** | Connect only with post-quantum key exchanges that resist future quantum computers. See [Post-quantum key exchange](#post-quantum-key-exchange). |
 
 Fields you fill in override your SSH configuration for that host; fields you leave empty are left to it. There's no field for extra ssh arguments. Put those in `~/.ssh/config` instead.
 
@@ -60,7 +61,7 @@ You can save a password for a host in your Mac's Keychain, so you don't have to 
 
 Trellis gives the saved password to ssh only when ssh asks for that host's password, and only once per connection. Host-key questions, key passphrases, one-time codes, a request for a new password and any second password prompt are still asked in the pane, as ssh would ask them.
 
-A saved password belongs to the connection it was saved for. Changing the host's destination, user, port or identity file removes it (from the editor, an import or automation alike), and Trellis tells you so. Renaming the host or changing its tags keeps it. A session started before an edit can't use a password saved after it.
+A saved password belongs to the connection it was saved for. Changing the host's destination, user, port or identity file removes it (from the editor, an import or automation alike), and Trellis tells you so. Renaming the host, changing its tags or turning the post-quantum requirement on or off keeps it. A session started before an edit can't use a password saved after it.
 
 !!! tip
     Saved passwords are used only when you connect yourself. A [remote workspace](remote-workspaces.md) that drops its connection can reconnect on its own only with keys or an ssh agent.
@@ -71,6 +72,21 @@ A saved password belongs to the connection it was saved for. Changing the host's
 - It never appears in Trellis's host file, exports, the [automation API](../api/index.md), the [CLI](../api/cli.md), command lines, environment variables, logs or the pane.
 - Trellis hands it to ssh through a small bundled helper, `trellis-askpass`, which ssh runs at its password prompt. Trellis answers only that helper, started by the ssh process it launched for that connection.
 - If the Keychain can't save or remove the password, the host is left as it was.
+
+## Post-quantum key exchange
+
+Recent OpenSSH versions can agree on session keys with hybrid algorithms (ML-KEM-768 or sntrup761, each combined with X25519). Traffic protected this way stays private even if someone records it today and later has a quantum computer to attack it.
+
+macOS's own ssh settings put a classical algorithm first, so most connections from a Mac don't use them even when the server could. Turn on **Require safe connections** for a host and Trellis tells ssh to accept only the hybrid algorithms for every connection to it: tabs, remote workspaces and remote helper installs alike. The host list marks such hosts with a green **SAFE** badge.
+
+- The server needs OpenSSH 9.0 or later (9.9 or later for ML-KEM). An older server is refused: the pane shows ssh's "no matching key exchange method found" and stays open. Trellis never retries without the requirement; turn it off for that host if you need to connect anyway.
+- **Settings → Sessions → New SSH hosts require safe connections** turns the option on for hosts you add from now on, including imported SSH aliases. Hosts you already saved keep their own setting.
+- It covers the session keys only. Host keys and your login (keys or password) still use classical algorithms, as OpenSSH doesn't offer post-quantum signatures yet.
+- Changing it on a host keeps its saved password. Automation clients approved for the host have to be approved again.
+- It applies to the next connection. A remote workspace already connected to the host keeps its key exchange until it reconnects.
+- Importing a file that replaces the host never turns the requirement off.
+
+To check what a connection used, run `ssh -v <host> exit 2>&1 | grep "kex: algorithm"` in a terminal.
 
 ## Delete a host
 

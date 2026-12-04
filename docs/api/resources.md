@@ -164,7 +164,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 ```json
 {
   "id": "…", "name": "build-box", "destination": "build", "user": "ci", "port": 22, "identityFile": "~/.ssh/id_ed25519",
-  "tags": ["work"], "revision": 5, "connectionRevision": 2,
+  "tags": ["work"], "requirePostQuantum": true, "revision": 5, "connectionRevision": 2,
   "password": {"saved": true, "requiresUserPresence": true},
   "remote": {"helper": "current", "checkedAt": "…", "autoInstall": true, "link": {"state": "connected"}}
 }
@@ -173,6 +173,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | Field | Notes |
 | --- | --- |
 | `password` | Whether a password is saved for askpass (FR-H09). The password never leaves the Keychain. |
+| `requirePostQuantum` | Every ssh for this host is limited to the hybrid post-quantum key exchanges (FR-H10). |
 | `remote` | Present once the host has been used as a remote workspace (a helper check or a link); `remote.*` results always carry it. `helper`: `current`, `outdated`, `missing`, `unsupported`, or `unknown` before any check; `checkedAt` is when it was last probed (it is never inferred, FR-RW17). `link` (omitted until this app run connected or tried to): `state` is `connecting`, `connected`, `reconnecting` (with `attempt`, `nextAttemptAt`), `offline`, `needsInput` (with `reason`), `disconnected` (with `reason`). The link isn't a session state: sessions stay `running` while it is down (FR-RW). |
 
 ### Remote link reasons
@@ -191,6 +192,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | `hostKeyChanged` | `needsInput` | The host's key differs from known_hosts | no |
 | `hostKeyUnverified` | `needsInput` | The host's key isn't known or couldn't be verified | no |
 | `needsInput` | `needsInput` | ssh needs the person for something else | no |
+| `keyExchangeUnsupported` | `needsInput` | The server offers none of ssh's allowed key exchanges, such as an OpenSSH older than 9.0 for a host that requires post-quantum key exchange (FR-H10) | no |
 | `helperMissing` | `disconnected` | No helper on the host, and installing it wasn't allowed (the helperInstall rule) or was declined | no |
 | `helperUnsupported` | `disconnected` | No helper exists for the host's system or architecture | no |
 | `helperUnavailable` | `disconnected` | This build doesn't include the helper for that platform | no |

@@ -118,8 +118,10 @@ extension HostLibrary {
     /// Adds aliases as hosts whose destination is the alias itself, in one
     /// commit: either every selected alias is saved or none is. Aliases already
     /// saved as a destination (or repeated) are skipped, so a stale preview cannot duplicate.
-    public func importAliases(_ aliases: [String]) throws(HostLibraryError) -> [SavedHost] {
+    /// `requirePostQuantum` is the new-host default (FR-H10).
+    public func importAliases(_ aliases: [String], requirePostQuantum: Bool = false) throws(HostLibraryError) -> [SavedHost] {
         var seen = Set(hosts.map(\.destination))
-        return try createAll(aliases.filter { seen.insert($0).inserted }.map { HostDraft(name: $0, destination: $0, tags: "ssh-config") })
+        return try createAll(
+            aliases.filter { seen.insert($0).inserted }.map { HostDraft(name: $0, destination: $0, tags: "ssh-config", requirePostQuantum: requirePostQuantum) })
     }
 }
