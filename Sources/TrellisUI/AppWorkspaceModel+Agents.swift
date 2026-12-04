@@ -465,13 +465,14 @@ extension AppWorkspaceModel {
         }
     }
 
-    private func agentPaneVisible(_ paneID: UUID) -> Bool {
+    func agentPaneVisible(_ paneID: UUID) -> Bool {
         guard let pane = snapshot.panes[paneID], presentation.selectedTab?.id == pane.tabID else { return false }
         return (maximizedPanes[pane.tabID] ?? paneID) == paneID && workspaceIsFrontmost()
     }
 
     /// Seeing a finished agent's tab clears its Done (FR-AG10).
     func markAgentsViewed() {
+        markProgramStatusViewed()
         guard let tab = presentation.selectedTab, agentStates.values.contains(where: \.unseen) else { return }
         for id in tab.root.paneIDs where agentStates[id]?.unseen == true && agentPaneVisible(id) {
             agentStates[id]?.apply(.viewed)

@@ -57,7 +57,8 @@ public struct PaneProgressTracker: Sendable {
     public static let staleInterval: TimeInterval = 15
     public private(set) var progress: TerminalProgress?
     private var lastPercent: Int?
-    private var updatedAt = Date.distantPast
+    /// When the last report arrived; compared with a program status record's progress (FR-PS06).
+    public private(set) var updatedAt = Date.distantPast
     public init() {}
 
     public var expiresAt: Date? { progress == nil ? nil : updatedAt.addingTimeInterval(Self.staleInterval) }

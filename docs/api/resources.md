@@ -53,7 +53,7 @@ Where something runs. Used by spaces, panes and agent availability.
   "role": "project", "projectKey": "t2",
   "title": "claude · lotus", "customTitle": false, "color": "blue",
   "activePaneId": "…", "paneIds": ["…"], "maximizedPaneId": "…",
-  "status": {"busy": true, "progress": {"state": "normal", "percent": 40}, "needsInput": "attention", "agent": "needsInput", "linkDown": false},
+  "status": {"busy": true, "progress": {"state": "normal", "percent": 40}, "needsInput": "attention", "agent": "needsInput", "program": "blocked", "linkDown": false},
   "layout": {"type": "split", "id": "…", "axis": "x", "ratio": 0.5, "children": [{"type": "pane", "id": "…"}, {"type": "pane", "id": "…"}]}
 }
 ```
@@ -62,7 +62,7 @@ Where something runs. Used by spaces, panes and agent availability.
 | --- | --- |
 | `role` | `standard` in a space without a project; in a project space, `project` (defined by the project, has `projectKey`) or `temporary` (FR-W08). |
 | `title`, `customTitle` | `title` is what the tab shows. `customTitle: false` means it is automatic (program, `<agent> · <folder>` or folder, FR-SI05, FR-AG15); renaming sets it true, and `tab.update {title: null}` returns to automatic. Automatic titles come from programs and are untrusted. |
-| `status` | The tab's live aggregate, as drawn in the tab bar: `busy` (FR-T05), `progress` (FR-T09), `needsInput` `password`/`attention` (FR-T06), `agent` badge state (FR-AG10), `linkDown` (FR-RW07). Omitted members are false or none. |
+| `status` | The tab's live aggregate, as drawn in the tab bar: `busy` (FR-T05), `progress` (FR-T09), `needsInput` `password`/`attention` (FR-T06), `agent` badge state (FR-AG10), `program`: the most urgent program status the tab shows, `blocked`, `error`, `working` or `done` (FR-PS05), `linkDown` (FR-RW07). A program's `working` percentage is part of `progress` (FR-PS06). Omitted members are false or none. |
 | `layout` | Only in `tab.get` and `tab.create`/`pane.split` results, or with `include: ["layout"]` on `tab.list`. |
 
 ## Pane
@@ -76,7 +76,7 @@ Panes are first-class in v2.
   "sessionId": "…", "focused": true, "maximized": false,
   "folder": "/srv/app",
   "shell": {"integration": "authenticated", "commandRunning": true, "commandStartedAt": "…", "lastExitCode": 0, "lastDurationMs": 5230},
-  "attention": {"needsInput": "password", "progress": {"state": "indeterminate"}},
+  "attention": {"needsInput": "password", "progress": {"state": "indeterminate"}, "programStatus": {"state": "blocked", "kind": "permission", "app": "deploy", "recordId": "release", "title": "Deploy prod"}},
   "agent": {"agentId": "trellis-claude-code", "state": "working"},
   "task": {"taskId": "file:build", "phase": "running"}
 }
@@ -89,7 +89,7 @@ Panes are first-class in v2.
 | `machine` | From the session's launch: `local`, `ssh` (an SSH pane) or `remote`. |
 | `folder` **(session.execute)** | The current directory from shell integration, else the launch directory. |
 | `shell` | Shell-integration state (FR-SI01–SI09). `integration` is `authenticated`, `remote` (marks from a remote shell, display-only) or `none`. Command text is never exposed. |
-| `attention` | `needsInput` (`password`, or `attention`: the program rang the bell or posted a notification while the pane wasn't in view, FR-T06), `progress` (OSC 9;4, cleared after 15 s). |
+| `attention` | `needsInput` (`password`, or `attention`: the program rang the bell or posted a notification while the pane wasn't in view, FR-T06), `progress` (OSC 9;4, cleared after 15 s). `programStatus` (OSC 7501, FR-PS10): the pane's most urgent record, `state` (`idle`, `working`, `done`, `blocked`, `error`), `kind?` (`permission`, `question`, `auth`), `progress?` (0–100), `app?` (the record's or inherited), `recordId?` (omitted for the root record); and the program's own `title?` and `msg?`, only with session.output.read. Omitted in an agent pane whose hooks have spoken, as on the tab (FR-PS06). |
 | `agent` | Present while the pane runs an agent: a summary of its [agent run](#agent-run). |
 | `task` | Present while a [task run](#task-run) is active or just finished in this pane: `taskId` and `phase`. |
 

@@ -54,7 +54,7 @@ These pages are written but not agreed, and nothing in them is implemented. Each
 | P1 | Go Back / Go Forward through focus history | `FR-FH01`–`FR-FH08`, [Focus history](../features/focus-history.md) |
 | P1 | Swap and move panes, move tabs between spaces, balance splits, split before (header drag P2); covers the P1 "dragging tabs between spaces" item | `FR-MV01`–`FR-MV11`, [Rearranging panes and tabs](../features/pane-arrangement.md) |
 | P1 | Resume the exact agent conversation, with an opt-in auto-resume after restore | `FR-AR01`–`FR-AR12`, [Resuming agent conversations](../features/agent-resume.md) |
-| P1 | Program status protocol (OSC 7501) | `FR-PS01`–`FR-PS11`, [Program status](../features/program-status.md) |
+| P1 | Program status protocol (OSC 7501): implemented; manual checks pending | `FR-PS01`–`FR-PS11`, [Program status](../features/program-status.md) |
 | P1 | Activity view and Dock badge | `FR-AI01`–`FR-AI10`, [Activity](../features/activity.md) |
 | P1 | One-step agent setup: skill and session-start hook, never a token | `FR-AS01`–`FR-AS12`, [Set up agents to use Trellis](../features/agent-setup.md) |
 | P1 | Key sequences and key modes | `FR-KS01`–`FR-KS17`, [Key sequences and modes](../features/key-sequences.md) |

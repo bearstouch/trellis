@@ -623,4 +623,51 @@ final class AutomationV2ResourceTests: XCTestCase {
         revisions.maximizedChanged(from: [:], to: [tab: b])
         XCTAssertNil(revisions.panes[b], "A gone pane isn't brought back")
     }
+
+    // MARK: Program status (FR-PS10)
+
+    @MainActor
+    func testProgramStatusTitleNeedsOutputRead() async throws {
+        let v = try HarnessV2()
+        defer { v.cleanUp() }
+        try await v.grant("read", [.workspaceRead])
+        try await v.grant("observer", [.workspaceRead, .sessionOutputRead])
+        await v.model.createSpace(name: "W", startSession: false)
+        let pane = try XCTUnwrap(v.model.presentation.activePane?.id)
+        let title = Data("Deploy prod".utf8).base64EncodedString()
+        v.model.terminals[pane]?.onProgramStatus?(try XCTUnwrap(ProgramStatusMessage.parse(Array("state=blocked:kind=permission:app=deploy:title=\(title)".utf8))))
+        let readResult = try await v.ok("pane.get", ["id": pane.uuidString], as: "read")
+        let read = object(object(readResult["pane"], "attention"), "programStatus")
+        XCTAssertEqual(read as NSDictionary, ["state": "blocked", "kind": "permission", "app": "deploy"] as NSDictionary)
+        let observerResult = try await v.ok("pane.get", ["id": pane.uuidString], as: "observer")
+        let observer = object(object(observerResult["pane"], "attention"), "programStatus")
+        XCTAssertEqual(observer["title"] as? String, "Deploy prod")
+        let tabID = try XCTUnwrap(v.model.snapshot.panes[pane]?.tabID)
+        let list = try await v.ok("pane.list", ["tabId": tabID.uuidString], as: "read")
+        let listed = try XCTUnwrap(list["panes"] as? [[String: Any]]).first { $0["id"] as? String == pane.uuidString.lowercased() }
+        XCTAssertEqual(object(object(listed, "attention"), "programStatus")["state"] as? String, "blocked")
+        XCTAssertNil(object(object(listed, "attention"), "programStatus")["title"])
+    }
+
+    @MainActor
+    func testTabStatusCarriesProgramState() async throws {
+        let v = try HarnessV2()
+        defer { v.cleanUp() }
+        try await v.grant("full")
+        await v.model.createSpace(name: "W", startSession: false)
+        let tab = try XCTUnwrap(v.model.presentation.selectedTab)
+        v.model.terminals[tab.activePaneID]?.onProgramStatus?(.report(ProgramStatusReport(id: "build", state: .working, progress: 40)))
+        let tabResult = try await v.ok("tab.get", ["id": tab.id.uuidString])
+        let tabObject = object(tabResult, "tab")
+        XCTAssertEqual(object(tabObject, "status")["program"] as? String, "working")
+        XCTAssertEqual(object(object(tabObject, "status"), "progress")["percent"] as? Int, 40, "A working record's percentage fills the tab's progress")
+        let paneResult = try await v.ok("pane.get", ["id": tab.activePaneID.uuidString])
+        let pane = object(object(paneResult["pane"], "attention"), "programStatus")
+        XCTAssertEqual(pane as NSDictionary, ["state": "working", "progress": 40, "recordId": "build"] as NSDictionary)
+        var reducer = AgentStateReducer(integration: .none)
+        reducer.apply(.hook(.working))
+        v.model.agentStates[tab.activePaneID] = reducer
+        let hooked = try await v.ok("pane.get", ["id": tab.activePaneID.uuidString])
+        XCTAssertNil(object(hooked["pane"], "attention")["programStatus"], "Hooks speak for an agent pane, to automation too (FR-PS06)")
+    }
 }

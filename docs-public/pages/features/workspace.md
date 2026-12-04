@@ -97,6 +97,16 @@ Tabs show what their panes are doing, in words and symbols as well as color:
     - a **bell** or a **notification** from a program in a pane you're not looking at. It clears when you show and focus that pane, at the shell's next prompt, or when the session ends.
 - **Progress.** Programs that report progress (the ConEmu / Windows Terminal progress sequence) fill the tab's top edge to the percentage, and the tab and pane header read "50%", "Paused 50%", "Error" or "Working". An error shows red and a pause orange. Progress clears when the program removes it, after 15 seconds without an update, at the next prompt, or when the session ends.
 
+- **Program status.** Any program can report its state with one escape sequence, the Program Status Protocol (OSC 7501). While it waits for you the tab shows **Needs approval**, **Question**, **Sign-in needed** or **Needs you**, even when the tab is selected; **Error** or **Done** stays until you look at the pane; and while it works the tab's top edge moves, or fills to the percentage it reports. The pane header shows the state and the title the program gave. Working and waiting states clear at the shell's next prompt or when the session ends; **Done** and **Error** stay until the program replaces or clears them. For example, from a script:
+
+    ```sh
+    printf '\e]7501;state=working:progress=40\a'
+    printf '\e]7501;state=blocked:kind=permission:title=%s\a' "$(printf 'Deploy prod' | base64)"
+    printf '\e]7501;state=done:title=%s:msg=%s\a' "$(printf Tests | base64)" "$(printf '212 passed' | base64)"
+    ```
+
+    A program can check for support by sending `\e]7501;?\a`: Trellis answers with the same sequence. Text is cleaned and limited like notification text, and a program that needs you or finishes while you're not looking at its pane posts a desktop notification.
+
 [Coding agents](agents.md) show their own state on the tab instead.
 
 ## Bell and desktop notifications

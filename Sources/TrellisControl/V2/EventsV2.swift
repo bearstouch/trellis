@@ -33,7 +33,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
             ),
             (.selection, ["selection.space", "selection.tab", "selection.pane"]),
             (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged"]),
-            (.attention, ["pane.needsInput", "pane.progress", "tab.busy"]),
+            (.attention, ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy"]),
             (.shell, ["command.started", "command.finished", "folder.changed"]),
             (.agent, ["agent.state", "agent.settings", "agent.started", "agent.ended", "agent.availability"]),
             (.remote, ["remote.link", "remote.helper"]),
@@ -49,7 +49,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
     }()
 
     /// Live status reported at most once per window per resource and type (the latest state wins).
-    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "tab.busy", "agent.state", "agent.settings"]
+    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings"]
 }
 
 /// A host an event concerns. Remote link and helper events need the host's current approval (`connectionRevision`);
@@ -188,6 +188,16 @@ extension EventDraftV2 {
         var data: [String: JSONValue] = ["state": .string(progress.state.rawValue)]
         if let percent = progress.percent { data["percent"] = .number(Double(percent)) }
         return pane("pane.progress", ref, data)
+    }
+
+    /// `pane.programStatus` (FR-PS10): the shown status, or `cleared: true`. The program's title and message are its output,
+    /// so they need session.output.read.
+    public static func programStatus(_ ref: PaneRefV2, _ status: ProgramStatusShown?) -> Self {
+        guard let status else { return pane("pane.programStatus", ref, ["cleared": .bool(true)]) }
+        var event = pane("pane.programStatus", ref, ProgramStatusJSONV2.members(status))
+        event.fieldRules["title"] = .capability(.sessionOutputRead)
+        event.fieldRules["msg"] = .capability(.sessionOutputRead)
+        return event
     }
 
     public static func tabBusy(tab: UUID, space: UUID, busy: Bool) -> Self {

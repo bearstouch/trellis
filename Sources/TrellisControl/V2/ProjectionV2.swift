@@ -35,6 +35,8 @@ public struct PaneRuntimeV2: Sendable, Equatable {
     public var shell: ShellIntegrationState?
     public var needsInput: InputWaitReason?
     public var progress: TerminalProgress?
+    /// The program's shown status (FR-PS10).
+    public var programStatus: ProgramStatusShown?
     public var agent: AgentSummaryV2?
     /// The task Run typed into the pane, active or just finished (FR-TK07).
     public var task: TaskRun?
@@ -48,6 +50,8 @@ public struct TabRuntimeV2: Sendable, Equatable {
     public var progress: TerminalProgress?
     public var needsInput: InputWaitReason?
     public var agent: AgentState?
+    /// The most urgent program status the tab shows (FR-PS05).
+    public var program: ProgramStatusState?
     public var linkDown = false
     public var maximizedPaneID: UUID?
     public init(title: String) { self.title = title }
@@ -187,6 +191,7 @@ public struct ProjectionV2: Sendable {
         status.set("progress", live.progress.map(progress))
         status.set("needsInput", live.needsInput?.rawValue)
         status.set("agent", live.agent?.rawValue)
+        status.set("program", live.program?.rawValue)
         if live.linkDown { status.set("linkDown", true) }
         object.set("status", status.json)
         if layout { object.set("layout", self.layout(tab.root)) }
@@ -241,6 +246,11 @@ public struct ProjectionV2: Sendable {
         var attention = ResultObjectV2()
         attention.set("needsInput", live.needsInput?.rawValue)
         attention.set("progress", live.progress.map(progress))
+        if let program = live.programStatus {
+            var members = ProgramStatusJSONV2.members(program)
+            if !capabilities.contains(.sessionOutputRead) { members["title"] = nil; members["msg"] = nil }
+            attention.set("programStatus", JSONValue.object(members))
+        }
         object.set("attention", attention.json)
         if let agent = live.agent { object.set("agent", JSONValue.object(["agentId": .string(agent.agentID), "state": .string(agent.state.rawValue)])) }
         if let task = live.task { object.set("task", JSONValue.object(["taskId": .string(task.taskID), "phase": .string(Self.phase(task))])) }
@@ -352,5 +362,21 @@ public struct ProjectionV2: Sendable {
         case .reconnecting(let attempt, let at):
             .object(["state": .string("reconnecting"), "attempt": .number(Double(attempt)), "nextAttemptAt": .string(ConventionsV2.timestamp(at))])
         }
+    }
+}
+
+/// A pane's program status (resources.md, FR-PS10): `state`, `kind?`, `progress?`, `app?`, `recordId?` (omitted for the
+/// root record), and the program's own `title?` and `msg?`, which callers strip without session.output.read. The
+/// protocol's values stay English.
+public enum ProgramStatusJSONV2 {
+    public static func members(_ status: ProgramStatusShown) -> [String: JSONValue] {
+        var members: [String: JSONValue] = ["state": .string(status.state.rawValue)]
+        if let kind = status.kind { members["kind"] = .string(kind.rawValue) }
+        if let progress = status.progress { members["progress"] = .number(Double(progress)) }
+        if let app = status.app { members["app"] = .string(app) }
+        if !status.recordID.isEmpty { members["recordId"] = .string(status.recordID) }
+        if let title = status.title { members["title"] = .string(title) }
+        if let message = status.message { members["msg"] = .string(message) }
+        return members
     }
 }

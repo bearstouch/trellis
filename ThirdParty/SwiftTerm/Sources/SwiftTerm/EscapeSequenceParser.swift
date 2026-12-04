@@ -329,6 +329,9 @@ public class EscapeSequenceParser {
     /// }
     /// ```
     public var oscHandlers: [Int:OscHandler] = [:]
+    /// The byte that ended the OSC being dispatched: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`, so a handler can
+    /// reply with the terminator the program used.
+    public private(set) var oscTerminator: UInt8 = ControlCodes.BEL
 
     /// OSC, APC and DCS payloads longer than this are dropped whole instead of
     /// growing parser or handler state without bound.
@@ -927,6 +930,7 @@ public class EscapeSequenceParser {
                             content = []
                         }
                         if let oscCode {
+                            oscTerminator = code
                             dispatchOsc(code: oscCode, data: content)
                         }
                     }
