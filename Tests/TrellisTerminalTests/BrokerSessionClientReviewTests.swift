@@ -161,4 +161,30 @@ final class BrokerSessionClientReviewTests: XCTestCase {
         let other = await BrokerSessionClient(launcher: launcher).status()
         XCTAssertEqual(other, .busy)
     }
+
+    /// Stop right after another connection (a status check, a just-quit app) still held the broker's only slot: the first
+    /// stop is turned away unread, so it is asked again until the broker has gone.
+    func testStopIsAskedAgainWhileAnEarlierConnectionHoldsTheBroker() async throws {
+        let launcher = try makeLauncher()
+        let socket = try launcher.spawn()
+        launcher.publish(socketPath: socket)
+        let deadline = Date().addingTimeInterval(3)
+        var holder: BrokerConnection?
+        while holder == nil, Date() < deadline {
+            if let connection = try? BrokerConnection.connect(socketPath: socket, brokerExecutable: launcher.helperPath), (try? await connection.hello()) != nil {
+                holder = connection
+            } else {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        let busy = try XCTUnwrap(holder)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            busy.close()
+        }
+        let client = BrokerSessionClient(launcher: launcher)
+        await client.stopIncompatibleBroker()
+        XCTAssertFalse(BrokerFiles.isOwnedSocket(socket), "The broker stopped once the slot was free")
+        XCTAssertNil(launcher.discovery())
+    }
 }

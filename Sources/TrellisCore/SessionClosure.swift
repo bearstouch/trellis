@@ -32,12 +32,12 @@ public enum SessionClosureResult: Equatable, Sendable {
 @MainActor
 public final class SessionClosureCoordinator {
     private let now: () -> TimeInterval
-    private let sleep: (TimeInterval) async throws -> Void
+    private let sleep: @MainActor (TimeInterval) async throws -> Void
     private var gracefulSince: [UUID: TimeInterval] = [:]
 
     public init(
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        sleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        sleep: @escaping @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
         self.now = now; self.sleep = sleep
     }
@@ -59,12 +59,23 @@ public final class SessionClosureCoordinator {
         }
         live = sessions.filter(\.isRunning)
         let deadline = now() + 2
-        while !live.isEmpty, now() < deadline, !Task.isCancelled {
-            do { try await sleep(min(0.02, max(0, deadline - now()))) } catch { break }
+        while !live.isEmpty, now() < deadline, !Task.isCancelled, await pause(min(0.02, max(0, deadline - now()))) {
             live = sessions.filter(\.isRunning)
         }
         for session in sessions where !session.isRunning { gracefulSince.removeValue(forKey: session.sessionID) }
         return live.isEmpty ? .closed : .closePending(sessionIDs: live.map(\.sessionID))
+    }
+
+    /// False once the wait was cancelled. The injected sleep runs on the main actor, and its `try await` sits outside the
+    /// polling loop: a nonisolated closure awaited in a `do`/`catch` there made Swift 6.2's task allocator abort ("freed
+    /// pointer was not the last allocation") when an agent replaced a shell (CI, Xcode 26).
+    private func pause(_ seconds: TimeInterval) async -> Bool {
+        do {
+            try await sleep(seconds)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 

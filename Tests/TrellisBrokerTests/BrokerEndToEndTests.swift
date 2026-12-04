@@ -194,8 +194,9 @@
             let launcher = try launcher()
             let (_, connection) = try await start(launcher)
             let sink = Sink()
-            // A program that never reads: input piles up in the broker.
-            let id = try await spawn(connection, "printf 'ready\\n'; exec sleep 600", sink: sink)
+            // A program that never reads: input piles up in the broker. Raw mode, because a canonical-mode tty discards a line
+            // past its buffer instead of blocking the writer, and then whether a backlog builds depends on timing (CI lost it).
+            let id = try await spawn(connection, "stty raw -echo; printf 'ready\\n'; exec sleep 600", sink: sink)
             try await waitFor { sink.text.contains("ready") }
             let chunk = Data(repeating: UInt8(ascii: "x"), count: 512 * 1024)
             for _ in 0..<4 { try connection.sendInput(chunk, sessionID: id) }

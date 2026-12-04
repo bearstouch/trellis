@@ -416,13 +416,25 @@ public final class BrokerSessionClient: SessionBrokerClient {
 
     public func stopIncompatibleBroker() async {
         guard open == nil, let discovery = launcher.discovery(),
-            let connection = try? BrokerConnection.connect(socketPath: discovery.socketPath, brokerExecutable: launcher.helperPath, acceptReplaced: true)
+            var connection = try? BrokerConnection.connect(socketPath: discovery.socketPath, brokerExecutable: launcher.helperPath, acceptReplaced: true)
         else { return }
         connection.sendStopAll()
         // The broker hangs up its sessions and removes its socket about 0.5 s later. Until it has, `broker.json` keeps
         // naming it, so a broker that turned the stop away is never orphaned by a second one.
         let deadline = ContinuousClock.now + .seconds(3)
-        while ContinuousClock.now < deadline, BrokerFiles.isOwnedSocket(discovery.socketPath) { try? await Task.sleep(for: .milliseconds(50)) }
+        var sentAt = ContinuousClock.now
+        while ContinuousClock.now < deadline, BrokerFiles.isOwnedSocket(discovery.socketPath) {
+            try? await Task.sleep(for: .milliseconds(50))
+            // A broker still holding an earlier connection (a status check a moment ago) turns a new one away as busy without
+            // reading it, so the stop is asked again on a fresh connection. Once stopping, the broker ignores the repeats.
+            guard ContinuousClock.now - sentAt >= .milliseconds(600), BrokerFiles.isOwnedSocket(discovery.socketPath),
+                let retry = try? BrokerConnection.connect(socketPath: discovery.socketPath, brokerExecutable: launcher.helperPath, acceptReplaced: true)
+            else { continue }
+            connection.close()
+            connection = retry
+            retry.sendStopAll()
+            sentAt = ContinuousClock.now
+        }
         connection.close()
         // A broker started meanwhile (a session opened during the wait) has published its own record: never drop that one.
         if !BrokerFiles.isOwnedSocket(discovery.socketPath), launcher.discovery()?.socketPath == discovery.socketPath { launcher.removeDiscovery() }
