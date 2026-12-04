@@ -14,7 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **"Another Trellis is connected" after an update:** when an update replaced the background helper that kept your sessions, Settings → Session Broker blamed another Trellis, new sessions quietly stopped surviving quit, and nothing could stop the old helper. Trellis now says the helper was started by an earlier version, asks at launch whether to stop it, and offers **Stop…** in Settings; the next new session starts a helper of the current version.
+- **"Another Trellis is connected" after an update:** when an update replaced or moved away the background helper that kept your sessions, Settings → Session Broker blamed another Trellis, new sessions quietly stopped surviving quit, and nothing could stop the old helper. Trellis now says the helper was started by an earlier version, asks at launch whether to stop it, and offers **Stop…** in Settings; the next new session starts a helper of the current version.
+
+- **Uninstall advice:** the command suggested for ending leftover session helpers (`pkill -HUP`) did nothing, because the helper ignores hang-ups. It now suggests `pkill -TERM -x trellis-broker`, which ends them and their sessions.
 
 ## [1.4.3] - 2026-12-02
 
