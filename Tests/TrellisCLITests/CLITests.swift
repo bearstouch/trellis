@@ -478,6 +478,17 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(h.last?.params, ["query": .string("build"), "tags": .array([.string("linux"), .string("ci")])])
     }
 
+    func testHostPostQuantumRequirementIsABoolean() {
+        let h = CLIHarness()
+        let host = UUID().uuidString.lowercased()
+        XCTAssertEqual(h.run(["host", "update", "--host", host, "--require-post-quantum", "false", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["id": .string(host), "requirePostQuantum": .bool(false)])
+        XCTAssertEqual(h.run(["host", "create", "--name", "A", "--destination", "a", "--require-post-quantum", "true", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["name": .string("A"), "destination": .string("a"), "requirePostQuantum": .bool(true)])
+        XCTAssertEqual(h.run(["host", "update", "--host", host, "--require-post-quantum", "yes", "--token-stdin"]), 2)
+        XCTAssertEqual(h.mutatingCalls, ["host.update", "host.create"])
+    }
+
     func testAgentCommandsResolveDefinitionsAndPlacements() {
         let h = CLIHarness()
         let space = UUID().uuidString.lowercased(), pane = UUID().uuidString.lowercased(), session = UUID().uuidString.lowercased()

@@ -59,7 +59,7 @@ public final class PortableTransfer {
         guard data.count <= 4_194_304, let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             return .failure(.invalid([LayoutIssue(key: nil, L("The file is not valid JSON or is larger than 4 MB."))]))
         }
-        switch PortableDocument.parse(value) {
+        switch PortableDocument.parse(value, newHostsRequirePostQuantum: hosts.newHostsRequirePostQuantum()) {
         case .failure(let error): return .failure(.invalid(error.issues))
         case .success(let parsed):
             var preview = PortableDocument.preview(parsed, existing: await hosts.library.hosts, existingProjects: await projects?.library.projects ?? [])
@@ -91,7 +91,10 @@ public final class PortableTransfer {
                     guard !changes.replacements.contains(where: { $0.id == current.id }) else {
                         return .failure(.invalid([LayoutIssue(key: nil, L("Several imported hosts match your “%@”; choose another option or keep one of them in the file.", current.name))]))
                     }
-                    changes.replacements.append((current.id, host.draft, current.revision))
+                    // Exports never write `false`, so a file can't say "off": replacing never drops a host's requirement (FR-H10).
+                    var draft = host.draft
+                    draft.requirePostQuantum = draft.requirePostQuantum || current.requirePostQuantum
+                    changes.replacements.append((current.id, draft, current.revision))
                 default: changes.creates.append((UUID(), host.draft))
                 }
             } else {

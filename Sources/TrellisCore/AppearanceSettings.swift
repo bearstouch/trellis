@@ -82,12 +82,14 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
     public var shellPrompt: ShellPromptPreset = .none
     /// The animation on the lock screen (FR-LK05).
     public var lockScreen: LockScreenStyle = .defaultStyle
+    /// The starting value of a new saved host's post-quantum requirement (FR-H10); never changes a saved host.
+    public var newHostsRequirePostQuantum = false
     public init() {}
     private enum CodingKeys: String, CodingKey {
         case chromeMode, fontName, fontSize, cursorShape, cursorBlinks, cursorBlinkSpeed, scrollbackLines, lightThemeID, darkThemeID
         case fontLigatures, boldAsBright, allowBoldFont, allowItalicFont, blinkingText, bellStyle, desktopNotifications
         case commandFinishedNotificationSeconds, gpuRendering, backgroundOpacity, backgroundBlur, language, clipboardWriteAccess
-        case idleScreensaver, idleScreensaverDelaySeconds, shellPrompt, lockScreen
+        case idleScreensaver, idleScreensaverDelaySeconds, shellPrompt, lockScreen, newHostsRequirePostQuantum
     }
     /// Settings saved before the text-rendering, GPU, bell and notification keys existed load with their defaults.
     public init(from decoder: Decoder) throws {
@@ -130,6 +132,7 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
         shellPrompt = (try? c.decodeIfPresent(ShellPromptPreset.self, forKey: .shellPrompt)) ?? .none
         // Settings saved before FR-LK05, or naming a style this build doesn't have, use the default lock screen.
         lockScreen = (try? c.decodeIfPresent(LockScreenStyle.self, forKey: .lockScreen)) ?? .defaultStyle
+        newHostsRequirePostQuantum = (try? c.decodeIfPresent(Bool.self, forKey: .newHostsRequirePostQuantum)) ?? false
     }
     /// True when terminals must be updated: everything except chrome mode, theme selection, notifications, blur, language,
     /// clipboard access (read by each pane when a write arrives), the screensaver and lock screen (drawn over the panes, not
@@ -145,6 +148,7 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
         (normalized.idleScreensaver, normalized.idleScreensaverDelaySeconds) = (other.idleScreensaver, other.idleScreensaverDelaySeconds)
         normalized.shellPrompt = other.shellPrompt
         normalized.lockScreen = other.lockScreen
+        normalized.newHostsRequirePostQuantum = other.newHostsRequirePostQuantum
         return normalized != other
     }
     mutating func migrateLegacyThemeIDs() {

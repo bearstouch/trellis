@@ -92,7 +92,11 @@ public struct HostLibraryView: View {
             // A save that just selected its own result already shows it; keep its message.
             if host == nil || host?.draft != draft { load(host) }
         }
-        .task { await model.load() }
+        .task {
+            // The window opens on a blank new host; it starts from the Settings default (FR-H10).
+            if selection == nil, draft == HostDraft() { draft = model.newDraft() }
+            await model.load()
+        }
         .sheet(isPresented: $discovering) { AliasDiscoveryView(model: model) }
         .confirmationDialog(L("Delete “%@”?", editing?.name ?? ""), isPresented: $confirmingDelete) {
             Button(L("Delete Host"), role: .destructive) { delete() }
@@ -123,6 +127,12 @@ public struct HostLibraryView: View {
                     Button(L("Choose…"), action: chooseIdentity).accessibilityLabel(L("Choose identity file"))
                 }
                 field(L("Tags (comma-separated)"), text: $draft.tags, error: errors[.tags], prompt: "prod, api")
+                Toggle(isOn: $draft.requirePostQuantum) {
+                    SettingsLabel(
+                        L("Require safe connections"),
+                        help: L("Uses post-quantum key exchange only (ML-KEM or sntrup761 hybrids), so recorded traffic stays private against future quantum computers. Servers older than OpenSSH 9.0 are refused."))
+                }
+                .accessibilityIdentifier("hosts.requirePostQuantum")
                 SettingsNote(text: L("Trellis never stores key contents. Changes apply to future connections only."))
             }
             passwordSection
@@ -221,7 +231,17 @@ public struct HostLibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(host.name).lineLimit(1).font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .foregroundStyle(workspace.themeColor(selected ? .activeTabForeground : .foreground))
-                Text(summary(host)).font(.caption).foregroundStyle(workspace.themeColor(.mutedForeground)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(summary(host)).font(.caption).foregroundStyle(workspace.themeColor(.mutedForeground)).lineLimit(1)
+                    // FR-H10: a word, not only a color, so it reads the same without color and to VoiceOver.
+                    if host.requirePostQuantum {
+                        Text(L("SAFE")).font(.system(size: 9, weight: .bold)).foregroundStyle(workspace.themeColor(.success))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(workspace.themeColor(.success).opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(workspace.themeColor(.success).opacity(0.6), lineWidth: 1))
+                            .fixedSize().help(L("Requires post-quantum key exchange"))
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -231,7 +251,7 @@ public struct HostLibraryView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(L("Host %@", host.name))
-        .accessibilityValue(summary(host))
+        .accessibilityValue(host.requirePostQuantum ? L("%@, requires post-quantum key exchange", summary(host)) : summary(host))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -285,7 +305,7 @@ public struct HostLibraryView: View {
     }
 
     private func load(_ host: SavedHost?) {
-        draft = host?.draft ?? HostDraft()
+        draft = host?.draft ?? model.newDraft()
         passwordDraft = ""; replacingPassword = false
         requiresUserPresence = host?.savedPassword?.requiresUserPresence ?? false
         errors = [:]

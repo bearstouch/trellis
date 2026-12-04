@@ -8,7 +8,7 @@ import TrellisCore
 final class PortableTransferTests: XCTestCase {
     /// Every key a portable export's top level and host entries may contain.
     static let topLevelKeys: Set<String> = ["format", "version", "hosts", "projects"]
-    static let hostKeys: Set<String> = ["name", "destination", "user", "port", "identityFile", "tags"]
+    static let hostKeys: Set<String> = ["name", "destination", "user", "port", "identityFile", "tags", "requirePostQuantum"]
 
     @MainActor
     private func library(at directory: URL? = nil) -> ProjectListModel {
@@ -130,6 +130,42 @@ final class PortableTransferTests: XCTestCase {
         guard case .failure(.invalid) = await transfer.commit(twiceParsed, policy: .replaceExisting) else { return XCTFail("Replaced one host twice") }
         let afterTwice = await h.hosts.library.hosts
         XCTAssertEqual(afterTwice, both)
+    }
+
+    /// FR-H10: the requirement travels only when set; a host that doesn't say takes this Mac's new-host default.
+    @MainActor
+    func testPostQuantumRequirementRoundTripsAndDefaultsWhenAbsent() async throws {
+        let h = try Harness()
+        defer { h.discardPreferences() }
+        _ = try await h.hosts.library.create(HostDraft(name: "Strict", destination: "strict", requirePostQuantum: true))
+        _ = try await h.hosts.library.create(HostDraft(name: "Plain", destination: "plain"))
+        await h.hosts.load()
+        let transfer = PortableTransfer(hosts: h.hosts)
+        let data0 = await transfer.exportData()
+        let exported = try XCTUnwrap(JSONSerialization.jsonObject(with: data0) as? [String: Any])
+        let entries = try XCTUnwrap(exported["hosts"] as? [[String: Any]])
+        XCTAssertEqual(entries.first { $0["name"] as? String == "Strict" }?["requirePostQuantum"] as? Bool, true)
+        XCTAssertNil(entries.first { $0["name"] as? String == "Plain" }?["requirePostQuantum"], "Written only when set")
+
+        let data = try document(hosts: [["name": "A", "destination": "a"], ["name": "B", "destination": "b", "requirePostQuantum": true]])
+        guard case .success(let (plain, _)) = await transfer.preview(data) else { return XCTFail("Preview failed") }
+        XCTAssertEqual(plain.hosts.map(\.draft.requirePostQuantum), [false, true])
+        h.hosts.newHostsRequirePostQuantum = { true }
+        guard case .success(let (strict, _)) = await transfer.preview(data) else { return XCTFail("Preview failed") }
+        XCTAssertEqual(strict.hosts.map(\.draft.requirePostQuantum), [true, true])
+        guard case .failure = await transfer.preview(try document(hosts: [["name": "C", "destination": "c", "requirePostQuantum": "yes"]])) else {
+            return XCTFail("A non-boolean requirement was accepted")
+        }
+
+        // Replacing with an entry that doesn't say (an older export) keeps the requirement the host has.
+        h.hosts.newHostsRequirePostQuantum = { false }
+        guard case .success(let (older, _)) = await transfer.preview(try document(hosts: [["name": "Strict", "destination": "strict", "user": "ops"]])) else {
+            return XCTFail("Preview failed")
+        }
+        guard case .success = await transfer.commit(older, policy: .replaceExisting) else { return XCTFail("Replace failed") }
+        let replaced = h.hosts.hosts.first { $0.destination == "strict" }
+        XCTAssertEqual(replaced?.user, "ops")
+        XCTAssertEqual(replaced?.requirePostQuantum, true, "An import never drops a host's requirement")
     }
 
     @MainActor

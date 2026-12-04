@@ -354,6 +354,7 @@ extension EventDraftV2 {
             if previous.port != host.port { changed.append("port") }
             if previous.identityFile != host.identityFile { changed.append("identityFile") }
             if previous.tags != host.tags { changed.append("tags") }
+            if previous.requirePostQuantum != host.requirePostQuantum { changed.append("requirePostQuantum") }
             if previous.savedPassword != host.savedPassword { changed.append("password") }
             events.append(Self.host("host.updated", id: host.id, revision: host.revision, connectionRevision: host.connectionRevision, changed: changed))
         }

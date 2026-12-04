@@ -65,7 +65,7 @@ final class CatalogV2Tests: XCTestCase {
         let update = try spec("tab.update")
         XCTAssertEqual(fields(update, ["id": id]), ["title": .string("send at least one of title, color"), "color": .string("send at least one of title, color")])
         XCTAssertNil(fields(update, ["id": id, "title": .null]), "null returns to the automatic title, which is a change")
-        XCTAssertEqual(fields(try spec("host.update"), ["id": id])?.count, 6)
+        XCTAssertEqual(fields(try spec("host.update"), ["id": id])?.count, 7)
         let input = try spec("session.sendInput")
         XCTAssertEqual(fields(input, ["id": id])?["text"], .string("send exactly one of text, base64"))
         XCTAssertEqual(fields(input, ["id": id, "text": .string("a"), "base64": .string("YQ==")])?["base64"], .string("send exactly one of text, base64"))
@@ -103,6 +103,7 @@ final class CatalogV2Tests: XCTestCase {
         let update = try spec("host.update")
         XCTAssertEqual(needs(update, ["name": .string("x"), "tags": .null]), ["host.write"])
         XCTAssertEqual(needs(update, ["user": .null]), ["host.write", "session.execute"], "Clearing a connection field changes where ssh connects")
+        XCTAssertEqual(needs(update, ["requirePostQuantum": .bool(false)]), ["host.write", "session.execute"], "FR-H10 changes ssh's arguments")
         let connect = try spec("host.connect")
         // A new space needs all or created scope (permissions.md#scopes), never a fixed set of spaces.
         XCTAssertTrue(connect.createsSpace(for: ["placement": .object(["kind": .string("space")])]))

@@ -216,6 +216,9 @@ final class GrantAuthorizationTests: XCTestCase {
             // null clears a connection field, so it changes where the host connects too.
             ("host.update", ["id": id(host.id), "user": .null], "PERMISSION_DENIED"),
             ("host.update", ["id": id(host.id), "port": .null, "identityFile": .null], "PERMISSION_DENIED"),
+            // Weakening (or tightening) the key exchange changes the ssh arguments approvals bind to (FR-H10).
+            ("host.update", ["id": id(host.id), "requirePostQuantum": .bool(false)], "PERMISSION_DENIED"),
+            ("host.update", ["id": id(host.id), "requirePostQuantum": .string("no")], "-32602"),
             // A destination can't be cleared at all.
             ("host.update", ["id": id(host.id), "destination": .null], "-32602"),
             // Creating a host picks its destination, user, port and key, so it needs execute like changing them.

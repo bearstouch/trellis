@@ -957,6 +957,7 @@ struct TrellisMain {
             model.reloadAgentCatalog()
             model.directoryHistory = DirectoryHistory(stateDirectory: directory)  // FR-DJ09
             let hosts = HostListModel(library: HostLibrary(storage: HostFileStorage(directory: directory), secrets: KeychainHostSecretStore()))
+            hosts.newHostsRequirePostQuantum = { [weak model] in model?.appearance.newHostsRequirePostQuantum ?? false }  // FR-H10
             // FR-RW17: the Linux helpers ship in Resources/remote (scripts/build-remote-helpers.sh); macOS hosts get the bundled broker.
             hosts.remote = RemoteHostsModel(
                 settings: RemoteHostSettings(stateDirectory: directory),

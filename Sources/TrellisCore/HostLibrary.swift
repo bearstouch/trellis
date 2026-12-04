@@ -218,9 +218,7 @@ public actor HostLibrary {
                 throw .conflict(expected: replacement.expectedRevision, actual: next[index].revision)
             }
             var host = SavedHost(id: replacement.id, draft: try validate(replacement.draft), revision: stamp)
-            if host.sameConnection(as: next[index]) {
-                host.connectionRevision = next[index].connectionRevision; host.savedPassword = next[index].savedPassword
-            }
+            host.keep(from: next[index])
             replaced.append(next[index])
             next[index] = host
         }
@@ -268,9 +266,7 @@ public actor HostLibrary {
                 != current
         else { return current }
         var host = SavedHost(id: id, draft: valid, revision: revision + 1)
-        // Renaming or retagging keeps the connection revision, so approvals survive. A different
-        // destination, user, port or key drops the saved password: it is never offered to another server.
-        if host.sameConnection(as: current) { host.connectionRevision = current.connectionRevision; host.savedPassword = current.savedPassword }
+        host.keep(from: current)
         var next = hosts
         next[index] = host
         try commit(next)
@@ -378,5 +374,15 @@ public actor HostLibrary {
         case .orderedDescending: false
         case .orderedSame: a.id.uuidString < b.id.uuidString
         }
+    }
+}
+
+extension SavedHost {
+    /// What an edit or import replacement carries over. Renaming or retagging keeps the connection revision, so approvals
+    /// survive; any other argument change advances it. A different destination, user, port or key drops the saved
+    /// password, which is never offered to another server; the post-quantum requirement alone keeps it (FR-H09, FR-H10).
+    mutating func keep(from previous: SavedHost) {
+        if sameConnection(as: previous) { connectionRevision = previous.connectionRevision }
+        if sameServer(as: previous) { savedPassword = previous.savedPassword }
     }
 }

@@ -331,6 +331,7 @@ public struct ProjectionV2: Sendable {
         object.set("port", host.port)
         object.set("identityFile", host.identityFile)
         object.set("tags", JSONValue.array(host.tags.map(JSONValue.string)))
+        object.set("requirePostQuantum", host.requirePostQuantum)
         object.set("revision", host.revision)
         object.set("connectionRevision", host.connectionRevision)
         var password = ResultObjectV2()

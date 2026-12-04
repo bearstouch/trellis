@@ -238,7 +238,8 @@ extension MethodCatalogV2 {
     private static let hostFields = [
         ParamV2("user", .string(maxBytes: 256), nullable: true, "SSH user; null clears it."), ParamV2("port", .integer(minimum: 1, maximum: 65_535), nullable: true, "Port; null clears it."),
         ParamV2("identityFile", .string(maxBytes: 4_096), nullable: true, "Identity file path; null clears it."),
-        ParamV2("tags", .stringList(maxCount: 64), nullable: true, "Tags; null clears them.")
+        ParamV2("tags", .stringList(maxCount: 64), nullable: true, "Tags; null clears them."),
+        ParamV2("requirePostQuantum", .boolean, "Allow only post-quantum hybrid SSH key exchange (FR-H10).")
     ]
 
     static let hosts: [MethodSpecV2] = [
@@ -261,8 +262,9 @@ extension MethodCatalogV2 {
                 + hostFields,
             capabilities: [.hostWrite],
             conditional: [
-                ConditionalCapabilityV2(.sessionExecute, if: .anyOf([.provided("destination"), .provided("user"), .provided("port"), .provided("identityFile")]))
-            ], rules: [.atLeastOne(["name", "destination", "user", "port", "identityFile", "tags"])], resources: [ResourceRuleV2(.host, "id")],
+                ConditionalCapabilityV2(
+                    .sessionExecute, if: .anyOf([.provided("destination"), .provided("user"), .provided("port"), .provided("identityFile"), .provided("requirePostQuantum")]))
+            ], rules: [.atLeastOne(["name", "destination", "user", "port", "identityFile", "tags", "requirePostQuantum"])], resources: [ResourceRuleV2(.host, "id")],
             effect: .mutating(revision: .resource(param: "id")), errors: [.invalidState]),
         MethodSpecV2(
             "host.delete", "Delete a saved host; panes connected to it keep running.", params: [id("host")], capabilities: [.hostWrite],

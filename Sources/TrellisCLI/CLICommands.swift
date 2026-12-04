@@ -85,8 +85,8 @@ enum CLICommands {
         "host": [
             "list": spec("host.list", ["query", "tags"]),
             "get": spec("host.get", ["host"], required: ["host"]),
-            "create": spec("host.create", ["name", "destination", "user", "port", "identity-file", "tags"], required: ["name", "destination"]),
-            "update": spec("host.update", ["host", "name", "destination", "user", "port", "identity-file", "tags"], required: ["host"]),
+            "create": spec("host.create", ["name", "destination", "user", "port", "identity-file", "tags", "require-post-quantum"], required: ["name", "destination"]),
+            "update": spec("host.update", ["host", "name", "destination", "user", "port", "identity-file", "tags", "require-post-quantum"], required: ["host"]),
             "delete": spec("host.delete", ["host"], required: ["host"]),
             "connect": spec("host.connect", ["host", "space", "split", "axis", "name"], switches: ["new-space"], required: ["host"])
         ],

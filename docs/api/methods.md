@@ -136,7 +136,7 @@ A program running in a pane can act on its own pane and the panes around it with
 | --- | --- | --- | --- |
 | `host.list` | `query?`, `tags?`, `limit?`, `cursor?` | `hosts` | host.read |
 | `host.get` | `id` | `host` | host.read |
-| `host.create` | `name`, `destination`, `user?`, `port?`, `identityFile?`, `tags?` | `host` | host.write + session.execute |
+| `host.create` | `name`, `destination`, `user?`, `port?`, `identityFile?`, `tags?`, `requirePostQuantum?` | `host` | host.write + session.execute |
 | `host.update` | `id`, fields | `host` | host.write (+session.execute if a connection field changes) |
 | `host.delete` | `id` | `deleted` | host.write |
 | `host.connect` | `hostId`, `placement` (`tab`, `split` or `space`) | `session`, `pane` | session.start + workspace.write |
@@ -144,7 +144,8 @@ A program running in a pane can act on its own pane and the panes around it with
 Passwords are never set or read through the API; saving one stays a UI action (FR-H09).
 
 - `host.list` filters by `query` (every word matches a name, destination, user or tag) and `tags` (every tag, any case). It has no `revision`: the host library has no collection revision. `host.create` takes no `expectedRevision` for the same reason. `host.create` returns the new host even to a grant limited to approved hosts; it can't be used through that grant until it is approved.
-- `host.update` needs at least one field; `null` clears `user`, `port`, `identityFile` or `tags`. Sending any of `destination`, `user`, `port` or `identityFile`, `null` included, needs **session.execute**.
+- `host.update` needs at least one field; `null` clears `user`, `port`, `identityFile` or `tags`. Sending any of `destination`, `user`, `port`, `identityFile` or `requirePostQuantum`, `null` included, needs **session.execute**.
+- `requirePostQuantum` (boolean, FR-H10) limits the host's ssh to post-quantum hybrid key exchange. `host.create` without it uses the app's new-host default. Changing it advances `connectionRevision`, so host approvals must be granted again; a saved password is kept.
 - `host.delete` returns `deleted` without `workspaceRevision`.
 - `host.connect`'s `placement` is `{"kind": "tab", "spaceId"}`, `{"kind": "split", "paneId", "axis"?}` or `{"kind": "space", "name"?}`; a new space needs all or `created` space scope, and with `created` it joins the grant's scope. Its `expectedRevision` is the host's, so a client connects to the host it read. An ssh pane never opens in a remote workspace (`INVALID_STATE`). The new tab or space is named after the host.
 
