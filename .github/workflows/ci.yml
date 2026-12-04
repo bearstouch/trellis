@@ -66,6 +66,9 @@ jobs:
           fi
 
       - name: Test
+        # A crash prints a symbolicated backtrace instead of only the runtime's message.
+        env:
+          SWIFT_BACKTRACE: enable=yes,sanitize=yes,threads=all
         run: swift test
 
       - name: Launcher regression
