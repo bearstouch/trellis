@@ -43,10 +43,17 @@ extension AppWorkspaceModel {
     /// Runs on every launch, whatever the setting, so a kept session is never orphaned silently. Restored panes
     /// adopt their sessions by session UUID; an ended one shows its replay; the rest are offered Stop Them / Leave Running.
     /// Returns the panes that received broker output.
-    func reattachBrokerSessions() async -> Set<UUID> {
-        guard let sessionBroker, let listing = await sessionBroker.existingSessions() else { return [] }
+    /// `askAboutOrphans` is false when the same sessions were already offered in this run (Recover Backup).
+    func reattachBrokerSessions(askAboutOrphans: Bool = true) async -> Set<UUID> {
+        brokerUnclaimedSessions = []; brokerSessionsUnknown = false
+        guard let sessionBroker else { return [] }
+        guard let listing = await sessionBroker.existingSessions() else {
+            // No listing from a broker that is there (another Trellis holds it, say): its sessions aren't known to be gone.
+            brokerSessionsUnknown = await sessionBroker.status() != .notRunning
+            return []
+        }
         guard case .sessions(let records) = listing else {
-            if confirmStopOrphans(0) { await sessionBroker.stopIncompatibleBroker() }
+            if askAboutOrphans, confirmStopOrphans(0) { await sessionBroker.stopIncompatibleBroker() } else { brokerSessionsUnknown = true }
             return []
         }
         var replayed = Set<UUID>(), orphans: [BrokerSessionSummary] = []
@@ -59,7 +66,7 @@ extension AppWorkspaceModel {
         }
         for record in orphans where !record.running { sessionBroker.release(sessionID: record.sessionID) }
         let running = orphans.filter(\.running).map(\.sessionID)
-        if !running.isEmpty, confirmStopOrphans(running.count) { sessionBroker.hangUp(sessionIDs: running) }
+        if !running.isEmpty, askAboutOrphans, confirmStopOrphans(running.count) { sessionBroker.hangUp(sessionIDs: running) } else { brokerUnclaimedSessions = Set(running) }
         return replayed
     }
 

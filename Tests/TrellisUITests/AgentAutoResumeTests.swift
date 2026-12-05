@@ -286,4 +286,125 @@ final class AgentAutoResumeTests: XCTestCase {
         XCTAssertNil(model.recoveryMessage)
         XCTAssertEqual(model.agentConversations[pane]?.conversationID, "recovered-1")
     }
+
+    /// A stopped pane whose session the broker still runs wasn't lost, only not adopted: no second agent starts on its
+    /// conversation. The other pane's session is gone, so it resumes.
+    @MainActor
+    func testPaneWhoseSessionTheBrokerStillRunsIsNotResumed() async throws {
+        let (model, _, panes) = try await makeModel(agents: 2)
+        defer { cleanUp(model) }
+        let broker = FakeSessionBroker()
+        let kept = try XCTUnwrap(model.snapshot.panes[panes[0]]?.sessionID)
+        // Listed as running, but the adoption fails.
+        broker.listing = .sessions([BrokerSessionSummary(sessionID: kept, running: true, exitCode: nil)])
+        model.sessionBroker = broker
+        model.confirmStopOrphans = { _ in false }
+        _ = await model.reattachBrokerSessions()
+        XCTAssertEqual(model.terminals[panes[0]]?.sessionState, .stopped)
+        model.agentAutoResumeEnabled = true
+        model.queueAgentAutoResume()
+        XCTAssertEqual(model.autoResumeStarting, [panes[1]], "Only the pane whose session is gone")
+        XCTAssertEqual(model.autoResumeQueue, [])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(model.terminals[panes[0]]?.sessionState, .stopped)
+    }
+
+    /// A broker that can't be listed (incompatible and left running) may still run every local agent.
+    @MainActor
+    func testUnlistedBrokerLeftRunningResumesNoLocalPane() async throws {
+        let (model, _, panes) = try await makeModel(agents: 1)
+        defer { cleanUp(model) }
+        let broker = FakeSessionBroker()
+        broker.listing = .incompatible
+        model.sessionBroker = broker
+        model.confirmStopOrphans = { _ in false }
+        _ = await model.reattachBrokerSessions()
+        model.agentAutoResumeEnabled = true
+        model.queueAgentAutoResume()
+        XCTAssertEqual(model.autoResumeStarting, [])
+        XCTAssertEqual(started(model, panes), [])
+        // Stopped at the user's word, nothing of it is left to collide with.
+        model.confirmStopOrphans = { _ in true }
+        _ = await model.reattachBrokerSessions()
+        model.queueAgentAutoResume()
+        XCTAssertEqual(model.autoResumeStarting, [panes[0]])
+    }
+
+    /// Recover Backup: the recovered pane adopts the session the broker kept (launch had no pane for it) instead of
+    /// resuming its conversation beside it, and the orphan question isn't asked twice.
+    @MainActor
+    func testRecoverBackupAdoptsKeptSessionInsteadOfResuming() async throws {
+        let state = scratch.appendingPathComponent("backup-adopt")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        let store = try WorkspaceStore()
+        var saved = try await store.execute(.createSpace(name: "Saved")).snapshot
+        let pane = try XCTUnwrap(saved.panes.keys.first)
+        saved = try await store.execute(.configureStoppedSession(paneID: pane, launch: .agent(AgentLaunch(agentID: "conv", directory: nil)))).snapshot
+        let session = try XCTUnwrap(saved.panes[pane]?.sessionID)
+        try WorkspaceSnapshotCodec.encode(saved, settings: WorkspaceSettings()).write(to: state.appendingPathComponent("workspace.backup.json"))
+        try Data("{not json".utf8).write(to: state.appendingPathComponent("workspace.json"))
+        let conversations = AgentConversationStore(stateDirectory: scratch.appendingPathComponent("backup-adopt-conversations"))
+        await conversations.record(paneID: pane, agentID: "conv", machine: .local, conversationID: "kept-1")
+        await conversations.flush()
+
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: "trellis-aar-\(UUID().uuidString)"))
+        preferences.set(true, forKey: AppWorkspaceModel.agentAutoResumeKey)
+        let model = AppWorkspaceModel(store: try WorkspaceStore(), preferences: preferences, persistence: WorkspacePersistence(directory: state))
+        model.agentCatalog = AgentCatalogSnapshot(definitions: [agent])
+        model.agentConversationStore = AgentConversationStore(stateDirectory: scratch.appendingPathComponent("backup-adopt-conversations"))
+        let broker = FakeSessionBroker()
+        broker.listing = .sessions([BrokerSessionSummary(sessionID: session, running: true, exitCode: nil)])
+        let transport = FakeBrokerTransport(pid: 62_101, running: true)
+        broker.adoptions[session] = BrokerAdoption(sessionID: session, processID: 62_101, exitCode: nil, nonce: nil, replay: Data("kept\r\n".utf8), transport: transport)
+        model.sessionBroker = broker
+        var asked = 0
+        model.confirmStopOrphans = { _ in
+            asked += 1; return false
+        }
+        defer { cleanUp(model) }
+        _ = await model.loadWorkspace()
+        XCTAssertNotNil(model.recoveryMessage)
+        XCTAssertEqual(asked, 1, "No pane claims it in the temporary workspace")
+        await model.recoverWorkspace(useBackup: true)
+        XCTAssertEqual(asked, 1, "Not asked again about the same sessions")
+        XCTAssertEqual(model.terminals[pane]?.sessionState, .running, "The kept session is adopted")
+        XCTAssertEqual(model.terminals[pane]?.processID, 62_101)
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "kept-1")
+        XCTAssertEqual(model.autoResumeStarting, [], "Nothing is resumed beside it")
+        XCTAssertEqual(broker.transports.count, 0, "No new session was started")
+    }
+
+    /// An agent Trellis stops right after a resume didn't fail to open its conversation: no fallback, and the next launch
+    /// resumes it again.
+    @MainActor
+    func testAgentStoppedByTrellisIsNoFailedResume() async throws {
+        let (model, _, panes) = try await makeModel(agents: 1)
+        defer { cleanUp(model) }
+        let pane = panes[0]
+        model.agentAutoResumeEnabled = true
+        model.queueAgentAutoResume()
+        try await waitFor("it resumes") { self.text(model, pane).contains("AGENT-UP --resume conv-0") }
+        model.terminals[pane]?.requestTermination(force: false)
+        try await waitFor("it ends") { [.exited, .failed].contains(model.terminals[pane]?.sessionState) }
+        XCTAssertFalse(model.agentResumeFailures.contains(pane))
+        XCTAssertNotEqual(model.agentConversations[pane]?.autoResumeBlocked, true)
+        XCTAssertNil(model.conversationResumes[pane])
+    }
+
+    /// A failed resume's fallback is about that session: once the pane gets another, by any route, it is answered.
+    @MainActor
+    func testReplacedSessionAnswersTheFallback() async throws {
+        let (model, _, panes) = try await makeModel(agents: 1, conversations: ["missing"])
+        defer { cleanUp(model) }
+        let pane = panes[0]
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor("the resume fails") { model.agentResumeFailures.contains(pane) }
+        await model.restartPane(pane, startSession: false)
+        XCTAssertFalse(model.agentResumeFailures.contains(pane))
+
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor("it fails again") { model.agentResumeFailures.contains(pane) }
+        _ = try await model.automationRestart(pane, allowRunning: false, force: false)
+        XCTAssertFalse(model.agentResumeFailures.contains(pane), "Automation's restart too")
+    }
 }

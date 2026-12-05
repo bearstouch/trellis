@@ -471,6 +471,10 @@ public final class AppWorkspaceModel: ObservableObject {
     /// FR-AR09: hosts whose kept sessions the restored panes have had their chance to adopt; before that a stopped remote
     /// pane isn't known to have lost its agent.
     var remoteSessionsReconciled: Set<UUID> = []
+    /// FR-AR09: sessions the local broker still runs that no pane holds, and whether a broker that couldn't be listed
+    /// (incompatible, busy) may hold some. A stopped pane's agent may be among them, so it isn't resumed beside it.
+    var brokerUnclaimedSessions: Set<UUID> = []
+    var brokerSessionsUnknown = false
     /// FR-AG22: each opted-in agent's subscription usage, by agent ID; runtime only, never persisted.
     @Published public internal(set) var agentUsage: [String: AgentUsageStatus] = [:]
     public var agentUsageClient = AgentUsageClient.live
@@ -955,7 +959,11 @@ public final class AppWorkspaceModel: ObservableObject {
             if useBackup, let backup = recoveryBackup { try await applyRestored(backup) }
             recoveryMessage = nil; recoveryBackup = nil; backupAvailable = false
             // The recovered workspace's panes get their conversations back, as at launch (FR-AR07, FR-AR09).
-            if useBackup { await loadAgentConversations() }
+            // Launch found no pane for the sessions the broker kept; the recovered panes adopt theirs before any resumes.
+            if useBackup {
+                _ = await reattachBrokerSessions(askAboutOrphans: false)
+                await loadAgentConversations()
+            }
         } catch { errorMessage = L("The backup could not be restored.") }
         isRestoring = false
         if !persistenceReadOnly, recoveryMessage == nil { _ = await flushWorkspaceSave() }
@@ -1261,8 +1269,9 @@ public final class AppWorkspaceModel: ObservableObject {
             }
             self.errorMessage = L("Terminal input could not be sent. Check the session or try a smaller paste.")
         }
-        var launchCompleted = attemptID == nil
+        var launchCompleted = attemptID == nil, stopped = false
         terminal.onStateChanged = { [weak self, weak terminal] state in
+            if state == .closing { stopped = true }
             if state != .running, self?.pendingPaste?.target.paneID == paneID { self?.cancelPaste() }
             if !launchCompleted, let attemptID, state == .running || state == .closing, let pid = terminal?.processID {
                 launchCompleted = true
@@ -1283,7 +1292,7 @@ public final class AppWorkspaceModel: ObservableObject {
             self.closureCoordinator.forget(sessionID: sessionID)
             self.pendingProjectCommands.removeValue(forKey: sessionID)
             if let registration = self.askpassRegistrations.removeValue(forKey: sessionID) { self.askpass?.unregister(registration) }
-            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal)
+            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal, stopped: stopped)
             if self.terminals[paneID] === terminal {
                 self.shellStates.removeValue(forKey: paneID); self.inputWaits.removeValue(forKey: paneID); self.settleOutput(paneID: paneID)
                 self.taskRuns.removeValue(forKey: paneID)
@@ -1911,6 +1920,7 @@ public final class AppWorkspaceModel: ObservableObject {
             guard let pane = result.snapshot.panes[id] else { return }
             terminal.adapter.detach()
             attachTerminal(pane)
+            forgetConversationResume(paneID: id)
             publish(result.snapshot)
             if startSession { await start(paneID: id) }
         } catch { errorMessage = L("The session could not be restarted.") }

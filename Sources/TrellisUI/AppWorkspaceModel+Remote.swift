@@ -271,6 +271,12 @@ extension AppWorkspaceModel {
         for id in hungUp { connection.post(.signal(sessionID: id, signal: SIGHUP)) }
         let resumable = remoteTerminals(hostID).compactMap { terminal in terminal.remoteTransport.flatMap { transport in terminalSize(terminal).map { (transport, $0) } } }
         _ = await RemoteSessionTransport.resume(resumable, on: connection, attachTimeout: remoteReplyTimeout)
+        // FR-AR01: a conversation reported while the link was down was never forwarded, and the helper sends no repeat of
+        // one it already holds; the attach carries it.
+        for (transport, _) in resumable {
+            guard let conversation = transport.takeResumedAgentConversation(), let pane = snapshot.panes.values.first(where: { $0.sessionID == transport.sessionID }) else { continue }
+            recordAgentConversation(paneID: pane.id, event: conversation)
+        }
         // A session just hung up can still be listed as running; it is never offered as an orphan.
         await adoptRemoteSessions(hostID: hostID, connection: connection, ignoring: hungUp)
         return nil

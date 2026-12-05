@@ -435,7 +435,12 @@ extension AppWorkspaceModel {
             // FR-AG19, FR-AR01: settings and the conversation only decorate a state the hooks already set. A datagram may
             // carry both, and each part counts.
             guard agentStates[pane.id]?.hooked == true else { return }
-            if AgentConversationID.fromInfoEvent(event) != nil { recordAgentConversation(paneID: pane.id, event: event) }
+            if AgentConversationID.fromInfoEvent(event) != nil {
+                // Newer than the one a re-attach still holds for this session while the host's other panes resume; that
+                // one would replace it afterwards, and the helper never repeats this.
+                _ = terminals[pane.id]?.remoteTransport?.takeResumedAgentConversation()
+                recordAgentConversation(paneID: pane.id, event: event)
+            }
             if let settings = AgentSettings(infoEvent: event), settings != AgentSettings() { applyAgentSignal(.settings(settings), paneID: pane.id) }
         } else if let event = AgentEvent(rawValue: event) {
             applyAgentSignal(.hook(event), paneID: pane.id)
@@ -505,7 +510,8 @@ extension AppWorkspaceModel {
     }
 
     /// FR-AG12: exit 127 before any hook spoke means the agent isn't installed where it ran, so its installer is offered.
-    func agentSessionEnded(paneID: UUID, sessionID: UUID, code: Int32?, current: Bool) {
+    /// `stopped`: Trellis ended the session (close, stop, quit), so its exit status says nothing about the agent.
+    func agentSessionEnded(paneID: UUID, sessionID: UUID, code: Int32?, current: Bool, stopped: Bool = false) {
         let installed = agentInstalling.remove(sessionID) != nil
         for (nonce, id) in agentHookNonces where id == sessionID { agentHookNonces.removeValue(forKey: nonce) }
         guard current, let launch = snapshot.sessions[sessionID]?.launch.agent, let agent = agentCatalog.definition(launch.agentID) else {
@@ -515,7 +521,7 @@ extension AppWorkspaceModel {
         }
         let hooked = agentStates[paneID]?.hooked == true
         agentStates.removeValue(forKey: paneID)
-        noteConversationResumeEnded(paneID: paneID, code: code, hooked: hooked)
+        noteConversationResumeEnded(paneID: paneID, code: code, hooked: hooked, stopped: stopped)
         guard code == AgentCommand.notInstalledStatus, !hooked else { return }
         if let host = launch.hostID { remoteMissingAgents[host, default: []].insert(agent.id) } else { agentAvailability[agent.id] = .missing }
         let installer = agentInstaller(agent, hostID: launch.hostID)

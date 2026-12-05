@@ -110,6 +110,12 @@ extension AppWorkspaceModel {
         }
     }
 
+    /// The pane got a new session some other way (Restart, This Pane, automation): the fallback was about the old one.
+    func forgetConversationResume(paneID: UUID) {
+        agentResumeFailures.remove(paneID)
+        conversationResumes.removeValue(forKey: paneID)
+    }
+
     /// Closed panes, and the spaces that held them, lose their entries at the next write (FR-AR07).
     func pruneAgentConversations(_ next: WorkspaceSnapshot) {
         agentResumeFailures = agentResumeFailures.filter { next.panes[$0] != nil }
@@ -138,10 +144,11 @@ extension AppWorkspaceModel {
 
     /// FR-AR06: the agent exited non-zero soon after a conversation resume and before any hook spoke. The ID is kept until
     /// the user picks Resume Last Conversation or Start New, and an automatic resume isn't repeated (FR-AR09).
-    func noteConversationResumeEnded(paneID: UUID, code: Int32?, hooked: Bool) {
+    /// Only an exit the agent made itself counts: one Trellis caused (stop, close, quit) ends with a signal's status too.
+    func noteConversationResumeEnded(paneID: UUID, code: Int32?, hooked: Bool, stopped: Bool = false) {
         autoResumeFinished(paneID)
         guard let resume = conversationResumes.removeValue(forKey: paneID) else { return }
-        guard !hooked, let code, code != 0, code != AgentCommand.notInstalledStatus,
+        guard !stopped, !shuttingDown, !hooked, let code, code != 0, code != AgentCommand.notInstalledStatus,
             activityNow().timeIntervalSince(resume.startedAt) < Self.conversationResumeWindow
         else { return }
         agentResumeFailures.insert(paneID)
@@ -174,12 +181,19 @@ extension AppWorkspaceModel {
             for tabID in space.tabIDs {
                 guard let tab = snapshot.tabs[tabID] else { continue }
                 for paneID in tab.root.paneIDs where terminals[paneID]?.sessionState == .stopped && resumableConversation(paneID: paneID) != nil {
-                    if agentConversations[paneID]?.autoResumeBlocked != true { queue.append(paneID) }
+                    if agentConversations[paneID]?.autoResumeBlocked != true, !agentMayRunInBroker(paneID: paneID) { queue.append(paneID) }
                 }
             }
         }
         autoResumeQueue = queue
         drainAgentAutoResume()
+    }
+
+    /// A stopped local pane whose session the broker still runs (or may: its sessions couldn't be listed) wasn't lost, only
+    /// not adopted; resuming would put a second agent on the same conversation.
+    func agentMayRunInBroker(paneID: UUID) -> Bool {
+        guard let pane = snapshot.panes[paneID], agentLaunch(paneID: paneID)?.hostID == nil else { return false }
+        return brokerSessionsUnknown || brokerUnclaimedSessions.contains(pane.sessionID)
     }
 
     /// Starts queued panes while fewer than four are starting. Waits while locked or in recovery; a remote pane waits for its
