@@ -134,7 +134,7 @@ public final class AutomationServiceV2: ControlDomainV2, @unchecked Sendable {
             if let agent = model.agentStates[pane.id], let definition = model.paneAgent(paneID: pane.id) {
                 state.agent = AgentSummaryV2(
                     agentID: definition.id, state: agent.state, managed: model.agentLaunch(paneID: pane.id) != nil, since: model.agentStateSince[pane.id],
-                    unseen: agent.unseen, settings: agent.settings)
+                    unseen: agent.unseen, settings: agent.settings, conversationID: model.reportedConversation(paneID: pane.id))
             }
         }
         state.folder = model.currentDirectory(paneID: pane.id) ?? model.remoteWorkingDirectory(paneID: pane.id)

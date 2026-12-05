@@ -97,12 +97,26 @@ extension AppWorkspaceModel {
                 liveAgentIDs[id] = agent
                 events.append(.agentStarted(ref, agentID: agent))
             }
-            if after.state != (before?.state ?? .ready) { events.append(.agentState(ref, agentID: agent, state: after.state, previous: before?.state ?? .ready)) }
+            if after.state != (before?.state ?? .ready) {
+                events.append(.agentState(ref, agentID: agent, state: after.state, previous: before?.state ?? .ready, conversationID: reportedConversation(paneID: id)))
+            }
             if after.settings != before?.settings ?? AgentSettings() { events.append(.agentSettings(ref, agentID: agent, settings: after.settings)) }
             // Hooks speaking for the first time hide the program's own status from automation, as from the tab (FR-PS06).
             if after.hooked, before?.hooked != true, programStatus[id] != nil { events.append(.programStatus(ref, nil)) }
         }
         liveAgentIDs = liveAgentIDs.filter { agentStates[$0.key] != nil }
+        emitLive(events)
+    }
+
+    /// FR-AR10: a pane's agent reported a new conversation (a closed pane's entry going away says nothing).
+    func liveConversationsChanged(from old: [UUID: AgentConversationEntry]) {
+        // Entries read back at launch aren't news.
+        guard onLiveEvents != nil, !isRestoring else { return }
+        var events: [EventDraftV2] = []
+        for (id, entry) in agentConversations where old[id]?.conversationID != entry.conversationID {
+            guard let ref = liveRef(id) else { continue }
+            events.append(.agentConversation(ref, agentID: entry.agentID, conversationID: entry.conversationID))
+        }
         emitLive(events)
     }
 

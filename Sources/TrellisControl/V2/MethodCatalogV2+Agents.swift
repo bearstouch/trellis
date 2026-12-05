@@ -49,13 +49,18 @@ extension MethodCatalogV2 {
             "agent.start", "Start an agent in a new tab, a split or a pane that isn't running, on that space's machine.",
             params: [
                 agentID, agentPlacement, ParamV2("directory", .string(maxBytes: 4_096), "Absolute folder to start in (needs session.execute); default the pane's folder."),
-                ParamV2("resume", .boolean, "Continue the agent's last conversation in that folder.")
+                ParamV2(
+                    "resume", .booleanOr(values: ["conversation"]),
+                    "true continues the agent's last conversation in that folder; \"conversation\" the placement pane's own recorded conversation.")
             ], capabilities: [.agentControl, .workspaceWrite], conditional: [ConditionalCapabilityV2(.sessionExecute, if: .present("directory"))],
             resources: [ResourceRuleV2(.agent, "agentId")] + placementRules, effect: .mutating(revision: placementRevision),
             errors: [.invalidState, .launchFailed, .agentUnavailable, .remoteDisconnected, .confirmationRequired]),
         MethodSpecV2(
-            "agent.restart", "Start an agent pane again with a new session, after its agent exited; resume continues its last conversation.",
-            params: [sessionID, ParamV2("resume", .boolean, "Continue the agent's last conversation.")], capabilities: [.agentControl],
+            "agent.restart", "Start an agent pane again with a new session, after its agent exited; resume continues its last conversation, or its own.",
+            params: [
+                sessionID,
+                ParamV2("resume", .booleanOr(values: ["conversation"]), "true continues the agent's last conversation; \"conversation\" the pane's own recorded conversation.")
+            ], capabilities: [.agentControl],
             resources: [ResourceRuleV2(.session, "sessionId")], effect: .mutating(revision: .resource(param: "sessionId"), destructive: true),
             errors: [.invalidState, .launchFailed, .agentUnavailable, .remoteDisconnected, .confirmationRequired]),
         MethodSpecV2(

@@ -378,7 +378,7 @@ public enum LayoutPlanner {
         case (.process(_, let arguments, let directory), .shell(let wanted)): return arguments == ["-l"] && (wanted == nil || directory == wanted)
         // Resuming the agent's conversation (FR-AG06) doesn't change which agent the pane runs, or where.
         case (.agent(var resumed), .agent(let wanted)):
-            resumed.resume = wanted.resume
+            resumed.resume = wanted.resume; resumed.conversation = wanted.conversation
             return resumed == wanted
         default: return false
         }

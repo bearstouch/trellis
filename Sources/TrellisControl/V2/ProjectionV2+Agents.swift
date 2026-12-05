@@ -72,6 +72,8 @@ extension ProjectionV2 {
         settings.set("model", agent.settings.model)
         settings.set("effort", agent.settings.effort)
         if !settings.fields.isEmpty { object.set("settings", settings.json) }
+        // FR-AR10: like a pane's folder, only for grants that can run commands.
+        if executes { object.set("conversationId", agent.conversationID) }
         return object.json
     }
 

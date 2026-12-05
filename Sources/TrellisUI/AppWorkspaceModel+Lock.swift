@@ -38,6 +38,8 @@ extension AppWorkspaceModel {
             // Coming back counts as activity, so the screensaver doesn't start the moment the lock goes away.
             screensaverClock.noteActivity(at: activityNow())
             onLockChanged?(false)
+            // FR-AR09: agents waiting to resume start once the workspace is unlocked.
+            drainAgentAutoResume()
         }
     }
 

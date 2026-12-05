@@ -168,14 +168,14 @@ struct AgentsSidebarView: View {
                     Text("· \(target.machine)").font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).fixedSize()
                 }.accessibilityElement(children: .combine)
             }
-            // This Tab (FR-AG17) only while the focused tab has no agent; New Tab stands in for it meanwhile.
-            let thisTab: [(value: AppWorkspaceModel.AgentPlacement, label: String)] = model.canLaunchAgentInFocusedTab ? [(.currentTab, L("This Tab"))] : []
+            // This Pane (FR-AG17) only while the focused pane runs no agent; New Tab stands in for it meanwhile.
+            let thisTab: [(value: AppWorkspaceModel.AgentPlacement, label: String)] = model.canLaunchAgentInFocusedPane ? [(.currentTab, L("This Pane"))] : []
             SegmentedPicker(L("Open agent in"), selection: model.effectiveAgentPlacement, options: [(.tab, L("New Tab"))] + thisTab + [(.split, L("Split"))]) { [weak model] in
                 model?.agentPlacement = $0
             }
             .labelsHidden().controlSize(.small)
             .help(
-                L("Where ▶ starts the agent: a new tab, this tab's focused pane in place of its idle shell, or a split beside it. ⌥-click ▶ for a split, or a new tab from Split"))
+                L("Where ▶ starts the agent: a new tab, the focused pane or split in place of its idle shell, or a new split beside it. ⌥-click ▶ for a split, or a new tab from Split"))
         }
     }
 

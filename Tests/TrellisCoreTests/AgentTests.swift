@@ -61,7 +61,7 @@ final class AgentCatalogTests: XCTestCase {
         XCTAssertTrue(refused { $0.icon = .image("logo.exe") })
         XCTAssertTrue(refused { $0.icon = .monogram("ABC") })
         XCTAssertTrue(refused { $0.homepage = "http://example.com" })
-        XCTAssertTrue(refused { $0.version = 2 })
+        XCTAssertTrue(refused { $0.version = 3 })
         XCTAssertThrowsError(try AgentDefinitionValidator.validate(Data(count: AgentDefinitionValidator.maximumBytes + 1)))
     }
 
@@ -121,8 +121,68 @@ final class AgentCatalogTests: XCTestCase {
     }
 
     func testANewerSchemaIsRefusedWithItsVersionEvenWhenItsShapeChanged() {
-        let json = #"{"version":2,"id":"new","name":{"en":"New"},"run":["new"]}"#
-        XCTAssertThrowsError(try AgentDefinitionValidator.validate(Data(json.utf8))) { XCTAssertEqual($0 as? AgentDefinitionError, .unsupportedVersion(2)) }
+        let json = #"{"version":3,"id":"new","name":{"en":"New"},"run":["new"]}"#
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(Data(json.utf8))) { XCTAssertEqual($0 as? AgentDefinitionError, .unsupportedVersion(3)) }
+    }
+
+    // MARK: FR-AR04: resuming one conversation
+
+    private func definition(_ version: Int, _ arguments: String) -> Data {
+        Data(#"{"version":\#(version),"id":"mine","name":"Mine","executable":"mine","resumeConversationArguments":\#(arguments)}"#.utf8)
+    }
+
+    func testVersion2DefinitionWithConversationPlaceholderLoads() throws {
+        let loaded = try AgentDefinitionValidator.validate(definition(2, #"["--resume","{conversation}"]"#))
+        XCTAssertEqual(loaded.resumeConversationArguments, ["--resume", "{conversation}"])
+        XCTAssertEqual(loaded.resumeArguments(conversation: "abc-1"), ["--resume", "abc-1"])
+        XCTAssertNil(loaded.resumeArguments(conversation: "-rf"), "An unsafe ID never reaches the command line")
+        let claude = try XCTUnwrap(AgentCatalog.bundled().first { $0.id == "trellis-claude-code" })
+        XCTAssertEqual(claude.version, 2)
+        XCTAssertEqual(claude.resumeConversationArguments, ["--resume", "{conversation}"])
+        XCTAssertTrue(
+            AgentCatalog.bundled().filter { $0.id != "trellis-claude-code" }.allSatisfy { $0.resumeConversationArguments == nil },
+            "An agent whose ID source isn't verified keeps Resume Last Conversation")
+        XCTAssertNoThrow(try AgentDefinitionValidator.validate(Data(#"{"version":2,"id":"plain","name":"P","executable":"p"}"#.utf8)), "The key is optional")
+        let encoded = try JSONEncoder().encode(loaded)
+        XCTAssertEqual(try JSONDecoder().decode(AgentDefinition.self, from: encoded), loaded)
+    }
+
+    func testPlaceholderMustBeWholeArgument() {
+        for arguments in [#"["--session={conversation}"]"#, #"["--resume"]"#, #"["{conversation}x"]"#, #"["{Conversation}"]"#] {
+            XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(2, arguments)), arguments) {
+                XCTAssertEqual($0 as? AgentDefinitionError, .conversationPlaceholder)
+            }
+        }
+        XCTAssertEqual(AgentDefinitionError.conversationPlaceholder.errorDescription, "{conversation} must be a whole argument")
+        let tooMany = "[" + Array(repeating: #""-x""#, count: 32).joined(separator: ",") + #","{conversation}"]"#
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(2, tooMany))) {
+            XCTAssertEqual($0 as? AgentDefinitionError, .invalid("resumeConversationArguments"))
+        }
+    }
+
+    func testTwoPlaceholdersRefused() {
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(2, #"["{conversation}","{conversation}"]"#))) {
+            XCTAssertEqual($0 as? AgentDefinitionError, .conversationPlaceholder)
+        }
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(2, #"["{conversation}","--x={conversation}"]"#))) {
+            XCTAssertEqual($0 as? AgentDefinitionError, .conversationPlaceholder)
+        }
+    }
+
+    func testVersion1WithNewKeyRefused() throws {
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(1, #"["--resume","{conversation}"]"#))) {
+            XCTAssertEqual($0 as? AgentDefinitionError, .needsVersion2)
+        }
+        let files = FakeFiles(files: ["mine.agent.json": definition(1, #"["--resume","{conversation}"]"#)])
+        let snapshot = AgentCatalog.load(userDirectory: URL(fileURLWithPath: "/agents"), bundled: [], files: files)
+        XCTAssertTrue(snapshot.definitions.isEmpty)
+        XCTAssertEqual(snapshot.issues.map(\.message), ["resumeConversationArguments needs version 2"])
+    }
+
+    func testVersion3Refused() {
+        XCTAssertThrowsError(try AgentDefinitionValidator.validate(definition(3, #"["--resume","{conversation}"]"#))) {
+            XCTAssertEqual($0 as? AgentDefinitionError, .unsupportedVersion(3))
+        }
     }
 
     private struct FakeFiles: AgentCatalogFiles {
@@ -159,6 +219,24 @@ final class AgentCommandTests: XCTestCase {
         let pi = AgentCommand(definition: try agent("trellis-pi"), hookHelper: helper, integrationFile: "/b/trellis-pi-extension.ts")
         XCTAssertEqual(pi.words, ["env", "TRELLIS_AGENT_HOOK=" + helper, "pi", "-e", "/b/trellis-pi-extension.ts"])
         XCTAssertEqual(AgentCommand(definition: try agent("trellis-pi")).words, ["env", "pi"], "Without the helper the agent runs plain")
+    }
+
+    /// FR-AR04, FR-AR05: the conversation's ID is one whole argument, quoted, and wins over the last conversation.
+    func testResumeLineSubstitutesOneQuotedArgument() throws {
+        let claude = try agent("trellis-claude-code")
+        XCTAssertEqual(AgentCommand(definition: claude, resume: true, conversation: "5f1c2b8e-1d2a").words, ["env", "claude", "--resume", "5f1c2b8e-1d2a"])
+        XCTAssertEqual(AgentCommand(definition: claude, resume: true).words, ["env", "claude", "--continue"])
+        XCTAssertEqual(AgentCommand(definition: claude, conversation: "x;rm -rf ~").words, ["env", "claude"], "An unsafe ID is never used")
+        let codex = AgentCommand(definition: try agent("trellis-codex"), resume: true, conversation: "abc")
+        XCTAssertEqual(codex.words, ["env", "codex", "resume", "--last"], "A definition without the key keeps the last conversation")
+        var odd = claude
+        odd.resumeConversationArguments = ["--resume", "{conversation}", "--fork-session"]
+        let line = AgentCommand(definition: odd, conversation: "a.b_c-1").line
+        XCTAssertEqual(line, "exec env claude --resume a.b_c-1 --fork-session")
+        for shell in ["/bin/sh", "/bin/zsh"] {
+            let output = try run(shell, ["-c", line.replacingOccurrences(of: "exec env ", with: "printf '%s\\n' ")])
+            XCTAssertEqual(output.split(separator: "\n").map(String.init), ["claude", "--resume", "a.b_c-1", "--fork-session"], shell)
+        }
     }
 
     func testTheWiringAloneIsWhatATypedAgentsFunctionAdds() throws {
@@ -346,16 +424,33 @@ final class AgentWorkspaceTests: XCTestCase {
         let made = try await store.execute(.createSpace(name: "Agents")).snapshot
         let pane = try XCTUnwrap(made.panes.keys.first)
         _ = try await store.execute(
-            .configureStoppedSession(paneID: pane, launch: .agent(AgentLaunch(agentID: "trellis-claude-code", directory: "/tmp", resume: true))))
+            .configureStoppedSession(paneID: pane, launch: .agent(AgentLaunch(agentID: "trellis-claude-code", directory: "/tmp", resume: true, conversation: "conv-secret-1"))))
         let snapshot = await store.snapshot()
         let data = try WorkspaceSnapshotCodec.encode(snapshot, settings: WorkspaceSettings())
         let header = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(header["schemaVersion"] as? Int, WorkspaceSnapshotCodec.currentVersion, "Older builds open it read-only")
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("resume"), "A restored agent never continues a conversation by itself")
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("conv-secret-1"), "The conversation lives only in agent-conversations.json (FR-AR11)")
         let restored = try WorkspaceSnapshotCodec.decode(data).snapshot
         let session = try XCTUnwrap(restored.panes[pane].flatMap { restored.sessions[$0.sessionID] })
         XCTAssertEqual(session.state, .stopped)
         XCTAssertEqual(session.launch, .agent(AgentLaunch(agentID: "trellis-claude-code", directory: "/tmp")))
+    }
+
+    /// A restart starts the agent fresh: a resume, of the last conversation or of the pane's own, is never carried over.
+    func testRestartingAnAgentSessionNeverCarriesItsResumeOver() async throws {
+        let store = try WorkspaceStore()
+        let made = try await store.execute(.createSpace(name: "Agents")).snapshot
+        let pane = try XCTUnwrap(made.panes.keys.first)
+        let resumed = AgentLaunch(agentID: "trellis-claude-code", directory: "/tmp", resume: true, conversation: "conv-1")
+        _ = try await store.execute(.configureStoppedSession(paneID: pane, launch: .agent(resumed)))
+        let started = try await store.execute(.startSession(paneID: pane))
+        guard case .start(let request) = try XCTUnwrap(started.effects.first) else { return XCTFail("No launch") }
+        _ = try await store.execute(.completeLaunch(sessionID: request.sessionID, attemptID: request.attemptID, outcome: .started(processID: 4242)))
+        _ = try await store.execute(.recordSessionExit(sessionID: request.sessionID, code: 0))
+        let restarted = try await store.execute(.restartSession(paneID: pane)).snapshot
+        let launch = try XCTUnwrap(restarted.panes[pane].flatMap { restarted.sessions[$0.sessionID] }?.launch.agent)
+        XCTAssertEqual(launch, AgentLaunch(agentID: "trellis-claude-code", directory: "/tmp"))
     }
 
     func testAnAgentRunsOnlyWhereItsSpaceRuns() async throws {
@@ -531,7 +626,7 @@ final class OpenCodePluginTests: XCTestCase {
         XCTAssertEqual(
             lines,
             [
-                "start ", "working ", #"info {"model":"claude-opus-5-5","effort":{"level":"high"}}"#, "needs-input ", "working ", "needs-input ", "working ",
+                "start ", #"working {"session_id":"root"}"#, #"info {"model":"claude-opus-5-5","effort":{"level":"high"}}"#, "needs-input ", "working ", "needs-input ", "working ",
                 "needs-input ", "working ", "done ", "error "
             ])
     }

@@ -100,6 +100,10 @@ public struct AgentInstallRecipe: Codable, Equatable, Sendable {
 /// future registry.
 public struct AgentDefinition: Codable, Equatable, Identifiable, Sendable {
     public static let schemaVersion = 1
+    /// FR-AR04: version 2 adds `resumeConversationArguments`; version 1 files load unchanged.
+    public static let supportedVersions = 1...2
+    /// The one whole argument `resumeConversationArguments` replaces with the conversation ID.
+    public static let conversationPlaceholder = "{conversation}"
     public var version: Int
     public var id: String
     public var name: String
@@ -108,6 +112,8 @@ public struct AgentDefinition: Codable, Equatable, Identifiable, Sendable {
     public var arguments: [String]
     /// Arguments that continue the last conversation in the launch directory.
     public var resumeArguments: [String]
+    /// FR-AR04: arguments that continue one conversation, with `{conversation}` as exactly one whole argument (version 2).
+    public var resumeConversationArguments: [String]?
     public var integration: AgentIntegration
     public var icon: AgentIcon
     /// The `#RRGGBB` color of the tile behind the icon in the Agents view (FR-AG20); nil for the neutral tile.
@@ -118,13 +124,15 @@ public struct AgentDefinition: Codable, Equatable, Identifiable, Sendable {
 
     public init(
         id: String, name: String, executable: String, arguments: [String] = [], resumeArguments: [String] = [], integration: AgentIntegration = .none,
-        icon: AgentIcon = .fallback, tile: String? = nil, install: [String: AgentInstallRecipe] = [:], homepage: String? = nil
+        icon: AgentIcon = .fallback, tile: String? = nil, install: [String: AgentInstallRecipe] = [:], homepage: String? = nil,
+        resumeConversationArguments: [String]? = nil
     ) {
-        version = Self.schemaVersion; self.id = id; self.name = name; self.executable = executable; self.arguments = arguments
-        self.resumeArguments = resumeArguments; self.integration = integration; self.icon = icon; self.tile = tile; self.install = install; self.homepage = homepage
+        version = resumeConversationArguments == nil ? Self.schemaVersion : 2; self.id = id; self.name = name; self.executable = executable; self.arguments = arguments
+        self.resumeArguments = resumeArguments; self.resumeConversationArguments = resumeConversationArguments; self.integration = integration; self.icon = icon; self.tile = tile; self.install = install;
+        self.homepage = homepage
     }
 
-    private enum CodingKeys: String, CodingKey { case version, id, name, executable, arguments, resumeArguments, integration, icon, tile, install, homepage }
+    private enum CodingKeys: String, CodingKey { case version, id, name, executable, arguments, resumeArguments, resumeConversationArguments, integration, icon, tile, install, homepage }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         version = try values.decode(Int.self, forKey: .version)
@@ -133,6 +141,7 @@ public struct AgentDefinition: Codable, Equatable, Identifiable, Sendable {
         executable = try values.decode(String.self, forKey: .executable)
         arguments = try values.decodeIfPresent([String].self, forKey: .arguments) ?? []
         resumeArguments = try values.decodeIfPresent([String].self, forKey: .resumeArguments) ?? []
+        resumeConversationArguments = try values.decodeIfPresent([String].self, forKey: .resumeConversationArguments)
         // An integration from a newer build degrades to the terminal's own signals.
         integration = (try? values.decodeIfPresent(String.self, forKey: .integration)).flatMap { $0.flatMap(AgentIntegration.init(rawValue:)) } ?? .none
         icon = (try? values.decodeIfPresent(AgentIcon.self, forKey: .icon)) ?? .fallback
@@ -142,12 +151,24 @@ public struct AgentDefinition: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var isBuiltIn: Bool { id.hasPrefix(AgentCatalog.reservedPrefix) }
+
+    /// FR-AR04: the arguments that resume `conversation`, the ID as one whole argument; nil without the key or for an unsafe ID.
+    public func resumeArguments(conversation: String) -> [String]? {
+        guard let resumeConversationArguments, AgentConversationID.isValid(conversation) else { return nil }
+        return resumeConversationArguments.map { $0 == Self.conversationPlaceholder ? conversation : $0 }
+    }
 }
 
 public enum AgentDefinitionError: Error, Equatable, Sendable, LocalizedError {
     case tooLarge, malformed, unsupportedVersion(Int), invalid(String)
+    /// FR-AR04: `{conversation}` is missing, repeated or part of a longer word.
+    case conversationPlaceholder
+    /// FR-AR04: `resumeConversationArguments` in a version 1 file.
+    case needsVersion2
     public var errorDescription: String? {
         switch self {
+        case .conversationPlaceholder: L("{conversation} must be a whole argument")
+        case .needsVersion2: L("resumeConversationArguments needs version 2")
         case .tooLarge: L("The agent definition is larger than 16 KB.")
         case .malformed: L("The agent definition isn’t valid JSON in the agent schema.")
         case .unsupportedVersion(let version): L("Agent definition version %d isn’t supported by this Trellis.", version)
@@ -163,7 +184,7 @@ public enum AgentDefinitionValidator {
         guard data.count <= maximumBytes else { throw AgentDefinitionError.tooLarge }
         // A newer schema may not decode as this one; its version number is what the user needs to see (FR-AG03).
         struct Header: Decodable { var version: Int }
-        if let header = try? JSONDecoder().decode(Header.self, from: data), header.version != AgentDefinition.schemaVersion {
+        if let header = try? JSONDecoder().decode(Header.self, from: data), !AgentDefinition.supportedVersions.contains(header.version) {
             throw AgentDefinitionError.unsupportedVersion(header.version)
         }
         guard let definition = try? JSONDecoder().decode(AgentDefinition.self, from: data) else { throw AgentDefinitionError.malformed }
@@ -172,7 +193,7 @@ public enum AgentDefinitionValidator {
     }
 
     public static func validate(_ definition: AgentDefinition) throws {
-        guard definition.version == AgentDefinition.schemaVersion else { throw AgentDefinitionError.unsupportedVersion(definition.version) }
+        guard AgentDefinition.supportedVersions.contains(definition.version) else { throw AgentDefinitionError.unsupportedVersion(definition.version) }
         guard isID(definition.id) else { throw AgentDefinitionError.invalid("id") }
         let name = definition.name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name.count <= 60, !definition.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
@@ -181,6 +202,14 @@ public enum AgentDefinitionValidator {
         guard isExecutable(definition.executable) else { throw AgentDefinitionError.invalid("executable") }
         for (field, list) in [("arguments", definition.arguments), ("resumeArguments", definition.resumeArguments)] {
             guard list.count <= 32, list.allSatisfy(isArgument) else { throw AgentDefinitionError.invalid(field) }
+        }
+        if let list = definition.resumeConversationArguments {
+            guard definition.version >= 2 else { throw AgentDefinitionError.needsVersion2 }
+            guard list.count <= 32, list.allSatisfy(isArgument) else { throw AgentDefinitionError.invalid("resumeConversationArguments") }
+            let placeholder = AgentDefinition.conversationPlaceholder
+            guard list.filter({ $0 == placeholder }).count == 1, list.filter({ $0.contains(placeholder) }).count == 1 else {
+                throw AgentDefinitionError.conversationPlaceholder
+            }
         }
         switch definition.icon {
         case .symbol(let name): guard !name.isEmpty, name.count <= 64, name.utf8.allSatisfy({ isLower($0) || isDigit($0) || $0 == 0x2e }) else { throw AgentDefinitionError.invalid("icon") }

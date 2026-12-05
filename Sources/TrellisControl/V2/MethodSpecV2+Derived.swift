@@ -22,6 +22,7 @@ extension ParamTypeV2 {
         case .number(let minimum?, let maximum?): "number \(Self.text(minimum))–\(Self.text(maximum))"
         case .number: "number"
         case .boolean: "boolean"
+        case .booleanOr(let values): "boolean, or one of " + values.joined(separator: ", ")
         case .object: "object"
         case .structure(let schema): schema.tag.map { "object with \($0) " + schema.variants.map(\.value).joined(separator: ", ") } ?? "object"
         case .stringMap(let maxCount): "object of at most \(maxCount) string values"
@@ -41,6 +42,7 @@ extension ParamTypeV2 {
         case .integer: "integer"
         case .number: "number"
         case .boolean: "true|false"
+        case .booleanOr(let values): (["true", "false"] + values).joined(separator: "|")
         case .object, .structure, .stringMap: "json"
         case .idempotencyKey: "key"
         case .cursor: "cursor"
@@ -61,7 +63,8 @@ extension ParamTypeV2 {
             return minimum.map { integer >= $0 } ?? true && maximum.map { integer <= $0 } ?? true
         case (.number(let minimum, let maximum), .number(let number)):
             return number.isFinite && minimum.map { number >= $0 } ?? true && maximum.map { number <= $0 } ?? true
-        case (.boolean, .bool), (.object, .object): return true
+        case (.boolean, .bool), (.booleanOr, .bool), (.object, .object): return true
+        case (.booleanOr(let values), .string(let text)): return values.contains(text)
         case (.structure(let schema), .object(let object)):
             var fields: [String: String] = [:]
             MethodSpecV2.check(object, params: schema.fields, schema: schema, prefix: "", into: &fields)
@@ -97,6 +100,8 @@ extension ParamTypeV2 {
             if let maximum { schema["maximum"] = .number(maximum) }
             return schema
         case .boolean: return ["type": .string("boolean")]
+        case .booleanOr(let values):
+            return ["type": .array([.string("boolean"), .string("string")]), "enum": .array([.bool(true), .bool(false)] + values.map(JSONValue.string))]
         case .object: return ["type": .string("object")]
         case .structure(let schema):
             var object: [String: JSONValue] = [

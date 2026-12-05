@@ -330,7 +330,7 @@ struct AgentSettingsView: View {
                     SettingsLabel(
                         L("Agents folder"),
                         help: L(
-                            "Trellis wires each agent’s own hooks at launch, without changing your agent settings. A hook can only set its own pane’s state; it gets no automation access, and nothing from the conversation reaches Trellis. Add an agent by dropping a <id>.agent.json file in the Agents folder."
+                            "Trellis wires each agent’s own hooks at launch, without changing your agent settings. A hook can only set its own pane’s state; it gets no automation access, and nothing from the conversation reaches Trellis but its identifier, so the pane can resume it. Add an agent by dropping a <id>.agent.json file in the Agents folder."
                         ))
                 }
             }
@@ -341,6 +341,14 @@ struct AgentSettingsView: View {
                         L("Connect agents typed in a shell"),
                         help: L(
                             "Typing an agent’s command in a zsh, bash or fish pane on this Mac runs it with the same hooks, so it shows its state and is listed under Running. Your own function or alias of the same name wins, and “command <agent>” runs it without hooks. Applies to shells started after the change."
+                        ))
+                }
+                // FR-AR09: off by default.
+                Toggle(isOn: $model.agentAutoResumeEnabled) {
+                    SettingsLabel(
+                        L("Resume agent conversations when Trellis restores them"),
+                        help: L(
+                            "An agent pane that comes back stopped, after a restart for example, continues its own conversation once the workspace loads, at most four at a time. Agents start without your gesture and may use your subscription. Shells and other panes stay stopped."
                         ))
                 }
             }

@@ -448,3 +448,91 @@ final class AutomationV2AgentTests: XCTestCase {
         v.model.agentInstallOffer = nil
     }
 }
+
+/// FR-AR10: the conversation through protocol 2: shown only to grants that can run commands, and resumable by request.
+extension AutomationV2AgentTests {
+    private var conversational: AgentDefinition {
+        AgentDefinition(
+            id: "convo", name: "Convo", executable: echoAgent, resumeArguments: ["--continue"], integration: .none, icon: .monogram("C"),
+            resumeConversationArguments: ["--resume", "{conversation}"])
+    }
+
+    /// An agent pane whose hooks reported `conv-1`, with its session ended.
+    private func endedConversation(_ v: HarnessV2, space: String) async throws -> (pane: String, session: String) {
+        v.model.agentCatalog = AgentCatalogSnapshot(definitions: v.model.agentCatalog.definitions + [conversational])
+        let started = try await v.ok("agent.start", ["agentId": "convo", "placement": ["kind": "tab", "spaceId": space]])
+        let pane = try XCTUnwrap(object(started, "pane")["id"] as? String)
+        let session = try XCTUnwrap(object(started, "run")["sessionId"] as? String)
+        try await waitFor("the agent runs") { self.text(v, pane).contains("FAKE-AGENT-UP") }
+        let id = try XCTUnwrap(UUID(uuidString: session))
+        v.model.receiveAgentEvent(sessionID: id, event: "start")
+        v.model.receiveAgentEvent(sessionID: id, event: "info conversation=conv-1")
+        return (pane, session)
+    }
+
+    func testConversationIdHiddenWithoutSessionExecute() async throws {
+        let (v, space, _) = try await makeHarness()
+        defer { v.cleanUp() }
+        let (pane, _) = try await endedConversation(v, space: space)
+        try await v.grant("reader", [.workspaceRead])
+        let full = try await v.ok("agent.runs")
+        XCTAssertEqual((full["runs"] as? [[String: Any]])?.first?["conversationId"] as? String, "conv-1")
+        let read = try await v.ok("agent.runs", as: "reader")
+        let run = try XCTUnwrap((read["runs"] as? [[String: Any]])?.first)
+        XCTAssertNil(run["conversationId"], "Only session.execute sees it")
+        XCTAssertEqual(run["agentId"] as? String, "convo")
+        let fullPane = try await v.ok("pane.get", ["id": pane])
+        XCTAssertEqual(object(fullPane, "pane")["agent"].map { ($0 as? [String: Any])?["conversationId"] as? String }, "conv-1")
+        let readPane = try await v.ok("pane.get", ["id": pane], as: "reader")
+        XCTAssertEqual(object(readPane, "pane")["agent"] as? [String: String], ["agentId": "convo", "state": "ready"])
+    }
+
+    func testRestartResumeConversation() async throws {
+        let (v, space, _) = try await makeHarness()
+        defer { v.cleanUp() }
+        let (pane, session) = try await endedConversation(v, space: space)
+        let paneUUID = try paneID(pane)
+        v.model.terminals[paneUUID]?.requestTermination(force: true)
+        try await waitFor("the agent exits") { [.exited, .failed].contains(v.model.terminals[paneUUID]?.sessionState) }
+        await v.model.waitForUpdates()
+        let restarted = try await v.ok("agent.restart", ["sessionId": session, "resume": "conversation"])
+        XCTAssertEqual(object(restarted, "pane")["id"] as? String, pane)
+        try await waitFor("its own conversation resumes") { self.text(v, pane).contains("--resume conv-1") }
+        let bad = try await v.call("agent.restart", ["sessionId": session, "resume": "latest"])
+        XCTAssertEqual((bad["error"] as? [String: Any])?["code"] as? Int, -32602, "Only true, false or \"conversation\"")
+    }
+
+    func testRestartResumeConversationWithoutIdIsInvalidState() async throws {
+        let (v, space, _) = try await makeHarness()
+        defer { v.cleanUp() }
+        v.model.agentCatalog = AgentCatalogSnapshot(definitions: v.model.agentCatalog.definitions + [conversational])
+        let started = try await v.ok("agent.start", ["agentId": "convo", "placement": ["kind": "tab", "spaceId": space]])
+        let pane = try XCTUnwrap(object(started, "pane")["id"] as? String)
+        let session = try XCTUnwrap(object(started, "run")["sessionId"] as? String)
+        try await waitFor("the agent runs") { self.text(v, pane).contains("FAKE-AGENT-UP") }
+        let paneUUID = try paneID(pane)
+        v.model.terminals[paneUUID]?.requestTermination(force: true)
+        try await waitFor("the agent exits") { [.exited, .failed].contains(v.model.terminals[paneUUID]?.sessionState) }
+        await v.model.waitForUpdates()
+        let refused = try await v.call("agent.restart", ["sessionId": session, "resume": "conversation"])
+        XCTAssertEqual(errorCode(refused), "INVALID_STATE")
+        XCTAssertEqual(details(refused)?["state"] as? String, "noConversation")
+        XCTAssertTrue([.exited, .failed].contains(v.model.terminals[paneUUID]?.sessionState), "Nothing started")
+        let tab = try await v.call("agent.start", ["agentId": "convo", "placement": ["kind": "tab", "spaceId": space], "resume": "conversation"])
+        XCTAssertEqual(details(tab)?["state"] as? String, "noConversation", "A new tab has no conversation of its own")
+    }
+
+    func testConversationEventScopedAndCoalesced() async throws {
+        let (v, space, _) = try await makeHarness()
+        defer { v.cleanUp() }
+        var events: [EventDraftV2] = []
+        v.model.onLiveEvents = { events.append(contentsOf: $0) }
+        _ = try await endedConversation(v, space: space)
+        let conversation = events.filter { $0.type == "agent.conversation" }
+        XCTAssertEqual(conversation.count, 1)
+        XCTAssertEqual(conversation.first?.data["conversationId"], .string("conv-1"))
+        XCTAssertEqual(conversation.first?.fieldRules["conversationId"], .capability(.sessionExecute))
+        XCTAssertTrue(EventTopicV2.coalescedTypes.contains("agent.conversation"))
+        XCTAssertEqual(EventTopicV2.types["agent.conversation"], .agent)
+    }
+}

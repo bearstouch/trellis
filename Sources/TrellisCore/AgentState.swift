@@ -41,15 +41,19 @@ public struct AgentSettings: Equatable, Sendable {
     public var effort: String?
     public init(model: String? = nil, effort: String? = nil) { self.model = model; self.effort = effort }
 
-    /// Reads the hook channel's `info [effort=…] [model=…]` event; nil for anything else or a value outside the lists.
+    /// Reads the hook channel's `info [effort=…] [model=…] [conversation=…]` event (the conversation is read by
+    /// `AgentConversationID`); nil for anything else or a value outside the lists. A conversation alone gives empty settings.
     public init?(infoEvent: String) {
         let parts = infoEvent.split(separator: " ").map(String.init)
-        guard parts.first == "info", (2...3).contains(parts.count) else { return nil }
+        guard parts.first == "info", (2...4).contains(parts.count) else { return nil }
+        var conversation = false
         for field in parts.dropFirst() {
-            if field.hasPrefix("effort="), Self.efforts.contains(String(field.dropFirst(7))) {
+            if field.hasPrefix("effort="), effort == nil, Self.efforts.contains(String(field.dropFirst(7))) {
                 effort = String(field.dropFirst(7))
-            } else if field.hasPrefix("model="), let id = Optional(String(field.dropFirst(6))), Self.isModel(id) {
+            } else if field.hasPrefix("model="), model == nil, let id = Optional(String(field.dropFirst(6))), Self.isModel(id) {
                 model = id
+            } else if field.hasPrefix("conversation="), !conversation, AgentConversationID.isValid(String(field.dropFirst(13))) {
+                conversation = true
             } else {
                 return nil
             }
