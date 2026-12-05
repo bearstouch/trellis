@@ -320,7 +320,10 @@ final class MirrorController {
             _ = try await workspace.session.callIdempotent("agent.respond", MobileAction.respond(session: id, answer, text: text, stateSince: stateSince))
             return nil
         } catch {
-            return MobileAction.words(MobileAction.failure(error, answering: true))
+            let failure = MobileAction.failure(error, answering: true)
+            // The agent moved on: show its current prompt (and `since`) rather than wait for the next event.
+            if failure == .promptChanged { workspace.refresh() }
+            return MobileAction.words(failure)
         }
     }
 

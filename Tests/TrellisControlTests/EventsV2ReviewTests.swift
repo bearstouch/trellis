@@ -48,4 +48,30 @@ final class EventsV2ReviewTests: XCTestCase {
             await hub.poll(grantID: grant.id, filter: EventFilterV2(topics: [.agent, .attention, .workspace]), afterSequence: 0, instanceID: nil, timeoutMs: 0, limit: 20))
         XCTAssertEqual(all, ["agent.state", "pane.needsInput", "agent.state", "pane.needsInput", "agent.ended", "pane.deleted"])
     }
+
+    /// needsInput, working and a newer needsInput inside one window: the newer prompt still goes out, as a self-transition
+    /// with its own `since`, so a client answering with `expectedStateSince` names the prompt actually shown (FR-MC14).
+    func testANewPromptInTheSameStateWithinTheWindowStillReachesClients() async throws {
+        let grant = try await store.create(GrantSettings(name: "Bot", capabilities: Set(CapabilityV2.allCases)), lifetime: 3600).grant
+        let hub = EventHubV2(instanceID: UUID(), grants: store, coalesceWindow: .seconds(30))
+        let pane = PaneRefV2(pane: UUID(), session: UUID(), tab: UUID(), space: UUID())
+        let first = Date(timeIntervalSince1970: 1_800_000_000), second = first.addingTimeInterval(0.1), third = first.addingTimeInterval(0.2)
+        await hub.publish([.agentState(pane, agentID: "a", state: .needsInput, previous: .working, since: first)])
+        await hub.publish([.agentState(pane, agentID: "a", state: .working, previous: .needsInput, since: second)])
+        await hub.publish([.agentState(pane, agentID: "a", state: .needsInput, previous: .working, since: third)])
+        await hub.publish([.agentEnded(pane, agentID: "a")])
+        // The same state and the same `since` again is nothing.
+        await hub.publish([.agentState(pane, agentID: "a", state: .needsInput, previous: .needsInput, since: third)])
+        let result = try await hub.poll(grantID: grant.id, filter: EventFilterV2(topics: [.agent]), afterSequence: 0, instanceID: nil, timeoutMs: 0, limit: 20).get()
+        guard case .object(let object) = result, case .array(let items)? = object["events"] else { return XCTFail("no events") }
+        let events = items.compactMap { item -> (String, [String: JSONValue])? in
+            guard case .object(let event) = item, case .string(let type)? = event["type"], case .object(let data)? = event["data"] else { return nil }
+            return (type, data)
+        }
+        XCTAssertEqual(events.map(\.0), ["agent.state", "agent.state", "agent.ended"])
+        XCTAssertEqual(events[0].1["since"], .string(ConventionsV2.timestamp(first)))
+        XCTAssertEqual(events[1].1["state"], .string("needsInput"))
+        XCTAssertEqual(events[1].1["previous"], .string("needsInput"), "previous is what clients were last told")
+        XCTAssertEqual(events[1].1["since"], .string(ConventionsV2.timestamp(third)))
+    }
 }

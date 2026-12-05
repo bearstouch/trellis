@@ -139,7 +139,7 @@ public struct MobileWorkspace: Equatable, Sendable {
                 }
             }
             return false
-        case "agent.settings", "pane.progress", "tab.busy", "command.started", "command.finished", "folder.changed", "session.output", "selection.space",
+        case "agent.settings", "agent.conversation", "pane.progress", "tab.busy", "command.started", "command.finished", "folder.changed", "session.output", "selection.space",
             "selection.tab", "pane.needsInput":
             // Nothing the phone shows changed.
             return true

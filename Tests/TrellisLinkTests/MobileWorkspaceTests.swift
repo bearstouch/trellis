@@ -85,6 +85,14 @@ final class MobileWorkspaceTests: XCTestCase {
         XCTAssertFalse(model.apply(event: try json(#"{"type": "tab.updated", "data": {"changed": ["title"]}}"#)))
         XCTAssertFalse(model.apply(event: try json(#"{"type": "pane.deleted", "data": {}}"#)))
         XCTAssertTrue(model.apply(event: try json(#"{"type": "tab.busy", "data": {"busy": true}}"#)))
+        // A pane's agent moving to a new conversation changes nothing the phone shows: no snapshot.
+        XCTAssertTrue(model.apply(event: try json(#"{"type": "agent.conversation", "data": {"paneId": "p1", "agentId": "trellis-claude-code"}}"#)))
+    }
+
+    /// AgentTopicForPhoneTests pins the fields of these topics' events. Following another (`attention` carries a program's
+    /// own status title and message) needs that test to pin it first (FR-MC10).
+    func testThePhoneFollowsOnlyTheTopicsWhoseFieldsArePinned() {
+        XCTAssertEqual(MobileWorkspace.topics, ["workspace", "session", "agent", "grant"])
     }
 
     func testPermissionsFollowTheGrant() throws {

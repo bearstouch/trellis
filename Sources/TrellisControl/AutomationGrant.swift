@@ -494,6 +494,8 @@ public enum GrantError: Error, Equatable, Sendable {
     case invalidName, noCapabilities, invalidExpiry, notFound, io, secretStore
     /// A device key that isn't a 32-byte Curve25519 key.
     case invalidKey
+    /// A paired device's grant given a capability no device permission holds (session.execute, say); nothing changed.
+    case notADeviceCapability
     /// `grants.json` exists but is unreadable or newer; it is preserved, not overwritten.
     case readOnly
     /// The edit widens the grant and wasn't confirmed; nothing changed.

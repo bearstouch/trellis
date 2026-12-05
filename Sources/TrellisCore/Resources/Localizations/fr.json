@@ -172,6 +172,7 @@
   "A native Mac terminal that keeps your work organized and your sessions alive. This short tour shows you around and sets up the essentials.": "Un terminal Mac natif qui garde votre travail organisé et vos sessions en vie. Cette courte visite vous présente l’app et configure l’essentiel.",
   "A new expiry counts from now.": "La nouvelle expiration compte à partir de maintenant.",
   "A new shell could not be configured.": "Impossible de configurer un nouveau shell.",
+  "A paired device can't be given that capability.": "Impossible de donner cette capacité à un appareil associé.",
   "A ready-made prompt for new zsh, bash and fish shells. Your dotfiles aren’t edited.": "Une invite toute prête pour les nouveaux shells zsh, bash et fish. Vos dotfiles ne sont pas modifiés.",
   "A selected alias cannot be saved as a destination. Nothing was added; deselect it or add it manually.": "Un alias sélectionné ne peut pas être enregistré comme destination. Rien n’a été ajouté ; désélectionnez-le ou ajoutez-le manuellement.",
   "A session broker from another Trellis version is still running.": "Un broker de sessions d’une autre version de Trellis est encore en cours d’exécution.",

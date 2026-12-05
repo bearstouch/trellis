@@ -66,8 +66,10 @@ final class AgentTopicForPhoneTests: XCTestCase {
         XCTAssertEqual(captured.events(connection).count, 1)
     }
 
-    /// Pinned field lists for every event type on the topics the phone follows (workspace, attention, session, agent):
-    /// adding a field to one of them fails here until someone checks it carries no private text.
+    /// Pinned field lists for every agent event type (the phone follows workspace, session, agent and grant; see
+    /// `MobileWorkspaceTests.testThePhoneFollowsOnlyTheTopicsWhoseFieldsArePinned`): adding a field to one of them fails
+    /// here until someone checks it carries no private text. Session events and, should the phone ever follow them,
+    /// attention and shell events are checked for text-bearing keys below.
     func testEventsOnThePhonesTopicsCarryOnlyPinnedFields() throws {
         let allowed: [String: Set<String>] = [
             // conversationId is an opaque identifier, sent only with session.execute (FR-AR10), never conversation text.
@@ -89,11 +91,14 @@ final class AgentTopicForPhoneTests: XCTestCase {
             let keys = Set(event.data.keys)
             XCTAssertTrue(keys.isSubset(of: allowed[event.type] ?? []), "\(event.type) carries \(keys.subtracting(allowed[event.type] ?? []).sorted())")
         }
-        // The other topics the phone follows: no field that could hold typed text, a prompt or a command line.
-        let forbidden: Set<String> = ["text", "prompt", "command", "commandLine", "arguments", "args", "input", "message", "conversation", "output", "base64"]
+        // Session events (followed), attention and shell events (not followed): no field that could hold typed text, a prompt,
+        // a command line or a program-set title or message.
+        let forbidden: Set<String> = [
+            "text", "prompt", "command", "commandLine", "arguments", "args", "input", "message", "msg", "title", "conversation", "output", "base64"
+        ]
         let others: [EventDraftV2] = [
             .needsInput(refA, reason: .password), .progress(refA, TerminalProgress(state: .normal, percent: 40)), .tabBusy(tab: domain.tabA, space: domain.spaceA, busy: true),
-            .commandStarted(refA), .commandFinished(refA, exitCode: 0, duration: 1)
+            .commandStarted(refA), .commandFinished(refA, exitCode: 0, duration: 1), .sessionResized(refA, columns: 80, rows: 24)
         ]
         for event in sample + others { XCTAssertTrue(Set(event.data.keys).isDisjoint(with: forbidden), "\(event.type)") }
     }

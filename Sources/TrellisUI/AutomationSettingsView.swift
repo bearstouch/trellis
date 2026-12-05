@@ -75,6 +75,7 @@ public final class GrantListModel: ObservableObject {
         case .confirmationRequired: L("This change gives the grant more access and needs your confirmation.")
         case .conflict: L("The grant changed while you were editing it. Close the sheet and edit it again.")
         case .invalidKey: L("The device's key isn't valid. Pair it again.")
+        case .notADeviceCapability: L("A paired device can't be given that capability.")
         }
     }
 }

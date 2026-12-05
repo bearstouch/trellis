@@ -166,6 +166,8 @@ public actor GrantStore {
         guard let index = records.firstIndex(where: { $0.id == id }), records[index].isActive(at: now()) else { throw .notFound }
         // A device grant has no expiry date to change (FR-MC04).
         guard lifetime == nil || !records[index].isDevice else { throw .invalidExpiry }
+        // Nor any capability beyond what its permissions name: a device never holds session.execute (FR-MC10).
+        guard !records[index].isDevice || settings.capabilities.isSubset(of: DevicePermissions.all.capabilities) else { throw .notADeviceCapability }
         let old = merged(records[index])
         guard old.revision == expectedRevision else { throw .conflict }
         let expiresAt = lifetime.map { now().addingTimeInterval($0) } ?? old.expiresAt

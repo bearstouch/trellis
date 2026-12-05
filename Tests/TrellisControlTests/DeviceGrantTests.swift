@@ -257,6 +257,23 @@ final class DeviceGrantTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), forged)
     }
 
+    /// The settings UI offers only device permissions, and the store enforces it too: a device grant edited to hold
+    /// session.execute (which would show it `conversationId` and `folder`) is refused and stays as it was (FR-MC10).
+    func testADeviceGrantNeverHoldsACapabilityBeyondItsPermissions() async throws {
+        let grant = try await pair()
+        var widened = grant.settings
+        widened.capabilities.insert(.sessionExecute)
+        do {
+            try await store.update(grant.id, to: widened, expectedRevision: grant.revision, confirmedWidening: true)
+            XCTFail("a device grant was given session.execute")
+        } catch { XCTAssertEqual(error, .notADeviceCapability) }
+        expectEqual(await store.activeGrant(deviceKey: key)?.settings.capabilities, DevicePermissions.defaults.capabilities)
+        var all = grant.settings
+        all.capabilities = DevicePermissions.all.capabilities
+        let updated = try await store.update(grant.id, to: all, expectedRevision: grant.revision, confirmedWidening: true)
+        XCTAssertEqual(updated.settings.capabilities, DevicePermissions.all.capabilities)
+    }
+
     // MARK: Expiry
 
     func testADeviceNeverExpiresByDateButIsRevokedAfterNinetyDaysUnseen() async throws {
