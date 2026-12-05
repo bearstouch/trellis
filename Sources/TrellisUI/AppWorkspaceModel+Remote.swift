@@ -271,6 +271,12 @@ extension AppWorkspaceModel {
         for id in hungUp { connection.post(.signal(sessionID: id, signal: SIGHUP)) }
         let resumable = remoteTerminals(hostID).compactMap { terminal in terminal.remoteTransport.flatMap { transport in terminalSize(terminal).map { (transport, $0) } } }
         _ = await RemoteSessionTransport.resume(resumable, on: connection, attachTimeout: remoteReplyTimeout)
+        // FR-AR01: a conversation reported while the link was down was never forwarded, and the helper sends no repeat of
+        // one it already holds; the attach carries it.
+        for (transport, _) in resumable {
+            guard let conversation = transport.takeResumedAgentConversation(), let pane = snapshot.panes.values.first(where: { $0.sessionID == transport.sessionID }) else { continue }
+            recordAgentConversation(paneID: pane.id, event: conversation)
+        }
         // A session just hung up can still be listed as running; it is never offered as an orphan.
         await adoptRemoteSessions(hostID: hostID, connection: connection, ignoring: hungUp)
         return nil
@@ -307,13 +313,18 @@ extension AppWorkspaceModel {
             installLifecycle(terminal, paneID: paneID, sessionID: record.sessionID, attemptID: nil)
             let adoption = BrokerAdoption(
                 sessionID: record.sessionID, processID: attachment.record.processID, exitCode: nil, nonce: attachment.nonce, replay: replay, transport: transport,
-                agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo)
+                agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo, agentConversation: attachment.agentConversation)
             if terminal.adopt(adoption) {
-                restoreAgentState(paneID: paneID, event: adoption.agentEvent, info: adoption.agentInfo)
+                restoreAgentState(paneID: paneID, event: adoption.agentEvent, info: adoption.agentInfo, conversation: adoption.agentConversation)
             } else {
                 enqueue(.recordSessionExit(sessionID: record.sessionID, code: nil))
             }
         }
+        // FR-AR09: a pane whose session the host still runs is never resumed beside it; the others may resume now.
+        let kept = Set(records.filter(\.running).compactMap { panes[$0.sessionID] })
+        autoResumeQueue.removeAll(where: kept.contains)
+        remoteSessionsReconciled.insert(hostID)
+        drainAgentAutoResume()
         remoteOrphansAsked.formUnion(orphans)
         if !orphans.isEmpty, confirmStopOrphans(orphans.count) {
             for id in orphans { connection.post(.signal(sessionID: id, signal: SIGHUP)) }

@@ -17,7 +17,7 @@ extension AutomationServiceV2 {
             return ConventionsV2.list("hosts", page.items.map { projection.host($0, remote: remote($0.id)) }, revision: nil, nextCursor: page.nextCursor)
         case "host.get": return ConventionsV2.resource("host", try host(call, try p.uuid("id")))
         case "host.create":
-            let saved = try Self.saved(await hosts.save(try Self.draft(p, base: nil), editing: nil))
+            let saved = try Self.saved(await hosts.save(try Self.draft(p, base: hosts.newDraft()), editing: nil))
             // The creator sees what it saved even when its host scope (approved hosts) doesn't include the new host yet;
             // using it still needs an approval.
             return ConventionsV2.resource("host", projection(call, spaces: []).host(saved, remote: remote(saved.id)))
@@ -67,13 +67,14 @@ extension AutomationServiceV2 {
     }
 
     /// Host fields; omitted fields keep `base`, and `null` clears an optional one.
-    private static func draft(_ p: ParamsV2, base: HostDraft?) throws -> HostDraft {
-        var draft = base ?? HostDraft()
+    private static func draft(_ p: ParamsV2, base: HostDraft) throws -> HostDraft {
+        var draft = base
         if let name = try p.optionalString("name") { draft.name = name }
         if let destination = try p.optionalString("destination") { draft.destination = destination }
         if p.sent("user") { draft.user = try p.optionalString("user") ?? "" }
         if p.sent("port") { draft.port = try p.optionalInteger("port").map(String.init) ?? "" }
         if p.sent("identityFile") { draft.identityFile = try p.optionalString("identityFile") ?? "" }
+        if let requirePostQuantum = try p.optionalBool("requirePostQuantum") { draft.requirePostQuantum = requirePostQuantum }
         if p.sent("tags") {
             let tags = try p.optionalStrings("tags") ?? []
             guard tags.allSatisfy({ !$0.contains(",") }) else { throw ControlError.invalidParams("Tags can't contain commas.", fields: ["tags": "array of strings without commas"]) }

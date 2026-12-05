@@ -18,6 +18,8 @@ extension AppWorkspaceModel {
         guard lockUnavailableReason == nil else { return false }
         if commandPaletteVisible { closeCommandPalette() }
         dismissScreensaver()
+        // FR-CM03: copy mode doesn't survive the lock.
+        for terminal in terminals.values { terminal.exitCopyMode() }
         isLocked = true
         onLockChanged?(true)
         return true
@@ -36,6 +38,8 @@ extension AppWorkspaceModel {
             // Coming back counts as activity, so the screensaver doesn't start the moment the lock goes away.
             screensaverClock.noteActivity(at: activityNow())
             onLockChanged?(false)
+            // FR-AR09: agents waiting to resume start once the workspace is unlocked.
+            drainAgentAutoResume()
         }
     }
 

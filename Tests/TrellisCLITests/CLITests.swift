@@ -478,6 +478,44 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(h.last?.params, ["query": .string("build"), "tags": .array([.string("linux"), .string("ci")])])
     }
 
+    func testHostPostQuantumRequirementIsABoolean() {
+        let h = CLIHarness()
+        let host = UUID().uuidString.lowercased()
+        XCTAssertEqual(h.run(["host", "update", "--host", host, "--require-post-quantum", "false", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["id": .string(host), "requirePostQuantum": .bool(false)])
+        XCTAssertEqual(h.run(["host", "create", "--name", "A", "--destination", "a", "--require-post-quantum", "true", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["name": .string("A"), "destination": .string("a"), "requirePostQuantum": .bool(true)])
+        XCTAssertEqual(h.run(["host", "update", "--host", host, "--require-post-quantum", "yes", "--token-stdin"]), 2)
+        XCTAssertEqual(h.mutatingCalls, ["host.update", "host.create"])
+    }
+
+    /// FR-AR10: `--resume` alone is the last conversation; `--resume conversation` the pane's own.
+    func testCLIResumeConversationFlag() throws {
+        let h = CLIHarness()
+        let session = UUID().uuidString.lowercased(), pane = UUID().uuidString.lowercased()
+        XCTAssertEqual(h.run(["agent", "restart", "--session", session, "--resume", "conversation", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["sessionId": .string(session), "resume": .string("conversation")])
+        XCTAssertEqual(h.run(["agent", "restart", "--resume", "--session", session, "--token-stdin"]), 0, "Alone, before another option")
+        XCTAssertEqual(h.last?.params, ["sessionId": .string(session), "resume": .bool(true)])
+        XCTAssertEqual(h.run(["agent", "restart", "--session", session, "--resume", "latest", "--token-stdin"]), 2, "Any other word is a bare argument")
+        h.transport.respond = { method, _ in method == "agent.get" ? ["result": .object(["agent": .object([:])])] : nil }
+        XCTAssertEqual(h.run(["agent", "start", "--agent", "trellis-claude-code", "--pane", pane, "--resume", "conversation", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params["resume"], .string("conversation"))
+        let parsed = try CLIArguments.parse(["agent", "restart", "--session", session, "--resume", "conversation"])
+        XCTAssertTrue(parsed.has("resume"))
+        XCTAssertEqual(parsed.value("resume"), "conversation")
+
+        let refused = CLIHarness()
+        refused.transport.replies["agent.restart"] = [
+            "error": .object([
+                "code": .number(-32000), "message": .string("No conversation."),
+                "data": .object(["code": .string("INVALID_STATE"), "message": .string("No conversation."), "retryable": .bool(false), "details": .object(["state": .string("noConversation")])])
+            ])
+        ]
+        XCTAssertEqual(refused.run(["agent", "restart", "--session", session, "--resume", "conversation", "--json", "--token-stdin"]), APIErrorCode.invalidState.cliExitStatus)
+        XCTAssertTrue(refused.out.joined().contains("noConversation"))
+    }
+
     func testAgentCommandsResolveDefinitionsAndPlacements() {
         let h = CLIHarness()
         let space = UUID().uuidString.lowercased(), pane = UUID().uuidString.lowercased(), session = UUID().uuidString.lowercased()

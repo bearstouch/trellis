@@ -9,6 +9,22 @@ final class PaneTextSearch {
     func reset() { previous = nil }
 
     func find(_ query: String, forward: Bool, in view: AccessibleTerminalView) -> Bool {
+        guard let match = locate(query, forward: forward, after: previous, in: view) else {
+            previous = nil
+            view.selection.selectNone()
+            return false
+        }
+        previous = match
+        view.selection.setSoftStart(bufferPosition: match.start)
+        view.selection.startSelection()
+        view.selection.dragExtend(bufferPosition: match.end)
+        if !view.getTerminal().isCurrentBufferAlternate { view.scrollTo(row: max(0, match.start.row - view.getTerminal().rows / 2)) }
+        return true
+    }
+
+    /// The next match after `anchor` (or before it, backward), wrapping around; the first or last match without one.
+    /// A forward match starts at or after the anchor's end; a backward one ends at or before its start.
+    func locate(_ query: String, forward: Bool, after anchor: (start: Position, end: Position)?, in view: AccessibleTerminalView) -> (start: Position, end: Position)? {
         let terminal = view.getTerminal()
         var row = 0
         var first: (Position, Position)?, last: (Position, Position)?, chosen: (Position, Position)?
@@ -70,7 +86,7 @@ final class PaneTextSearch {
             func resolve(_ match: (Int, Int)) -> (Position, Position) {
                 (position(match.0, end: false), position(match.1, end: true))
             }
-            let anchor = previous.map { anchorOffset(forward ? $0.end : $0.start) }
+            let anchorAt = anchor.map { anchorOffset(forward ? $0.end : $0.start) }
             var localFirst: (Int, Int)?, localLast: (Int, Int)?, localChosen: (Int, Int)?
             var cursor = text.startIndex, offset = 0
             while cursor < text.endIndex,
@@ -83,8 +99,8 @@ final class PaneTextSearch {
                 if localFirst == nil { localFirst = match }
                 localLast = match
                 if forward {
-                    if localChosen == nil, anchor == nil || match.0 >= anchor! { localChosen = match }
-                } else if anchor == nil || match.1 <= anchor! {
+                    if localChosen == nil, anchorAt == nil || match.0 >= anchorAt! { localChosen = match }
+                } else if anchorAt == nil || match.1 <= anchorAt! {
                     localChosen = match
                 }
                 offset += count
@@ -95,16 +111,6 @@ final class PaneTextSearch {
             if let localChosen, !forward || chosen == nil { chosen = resolve(localChosen) }
             if forward, chosen != nil { break }
         }
-        guard let match = chosen ?? (forward ? first : last) else {
-            previous = nil
-            view.selection.selectNone()
-            return false
-        }
-        previous = (match.0, match.1)
-        view.selection.setSoftStart(bufferPosition: match.0)
-        view.selection.startSelection()
-        view.selection.dragExtend(bufferPosition: match.1)
-        if !terminal.isCurrentBufferAlternate { view.scrollTo(row: max(0, match.0.row - terminal.rows / 2)) }
-        return true
+        return (chosen ?? (forward ? first : last)).map { (start: $0.0, end: $0.1) }
     }
 }

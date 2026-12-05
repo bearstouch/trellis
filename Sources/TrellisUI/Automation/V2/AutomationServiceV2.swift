@@ -109,6 +109,7 @@ public final class AutomationServiceV2: ControlDomainV2, @unchecked Sendable {
                 tabState.progress = model.progress(tabID: tab.id)
                 tabState.needsInput = model.inputWait(tabID: tab.id)
                 tabState.agent = model.agentBadge(tabID: tab.id)?.state
+                tabState.program = model.programBadge(tabID: tab.id)?.state
                 tabState.linkDown = model.tabLinkDown(tabID: tab.id) != nil
                 tabState.maximizedPaneID = model.maximizedPanes[tab.id]
                 runtime.tabs[tab.id] = tabState
@@ -129,10 +130,11 @@ public final class AutomationServiceV2: ControlDomainV2, @unchecked Sendable {
             state.kept = terminal.survivesQuit && terminal.isRunning
             state.shell = model.shellStates[pane.id]
             state.progress = model.progress[pane.id]
+            state.programStatus = model.displayedProgramStatus(paneID: pane.id)
             if let agent = model.agentStates[pane.id], let definition = model.paneAgent(paneID: pane.id) {
                 state.agent = AgentSummaryV2(
                     agentID: definition.id, state: agent.state, managed: model.agentLaunch(paneID: pane.id) != nil, since: model.agentStateSince[pane.id],
-                    unseen: agent.unseen, settings: agent.settings)
+                    unseen: agent.unseen, settings: agent.settings, conversationID: model.reportedConversation(paneID: pane.id))
             }
         }
         state.folder = model.currentDirectory(paneID: pane.id) ?? model.remoteWorkingDirectory(paneID: pane.id)

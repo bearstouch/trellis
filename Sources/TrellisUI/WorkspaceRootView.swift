@@ -488,7 +488,8 @@ public struct WorkspaceRootView: View {
                         editorTabLabel(tab)
                         Divider().overlay(model.separatorOverlay).frame(height: 20)
                     }
-                }.accessibilityElement(children: .contain).accessibilityLabel(L("Tabs"))
+                }.background { WindowDragBlocker().accessibilityHidden(true) }
+                    .accessibilityElement(children: .contain).accessibilityLabel(L("Tabs"))
                     // The strip's empty end stands in for the title bar (MAC-16); the tabs above it keep their clicks.
                     .frame(minWidth: tabStripWidth, alignment: .leading)
                     .background { WindowDragArea().accessibilityHidden(true) }
@@ -567,11 +568,14 @@ public struct WorkspaceRootView: View {
         let wait = model.inputWait(tabID: tab.id)
         let progress = model.progress(tabID: tab.id)
         let agentBadge = model.agentBadge(tabID: tab.id)
+        let programBadge = model.programBadge(tabID: tab.id)
         let agent = model.tabAgent(tabID: tab.id)
         let linkDown = model.tabLinkDown(tabID: tab.id)
         let temporary = model.isTemporaryTab(tab)
         let parts: [String] = [
             descriptor?.value ?? "", temporary ? L("temporary tab") : "", linkDown.map { "\($0.hostName), \($0.link.label)" } ?? "", agentBadge.map { "\($0.agent.name) \($0.state.spokenText)" } ?? "",
+            // FR-PS11: "needs approval: Deploy prod"; a working program's percentage is the progress already spoken.
+            programBadge.flatMap { $0.state == .working && progress != nil ? nil : $0.spokenText } ?? "",
             wait?.text.lowercased() ?? "", progress?.spokenText ?? "", busy ? L("output in progress") : ""
         ]
         let value = parts.filter { !$0.isEmpty }.joined(separator: ", ")
@@ -626,10 +630,13 @@ public struct WorkspaceRootView: View {
                     .help(WorkspaceAccessibility.commandFailureText(code))
                     .accessibilityLabel(WorkspaceAccessibility.commandFailureText(code))
             }
-            switch TabCapsuleKind.resolve(agentState: agentBadge?.state, waitingForInput: wait != nil) {
+            switch TabCapsuleKind.resolve(agentState: agentBadge?.state, program: programBadge, waitingForInput: wait != nil, progressActive: progress != nil) {
             case .agent(let state):
                 // FR-AG10: the agent's state as a word and symbol; it outranks the generic Input capsule.
                 AgentTabBadge(state: state).help("\(agentBadge?.agent.name ?? ""): \(state.label)")
+            case .program(let state, let kind):
+                // FR-PS05: the program's own words; its title only in the tooltip.
+                ProgramStatusTabBadge(state: state, kind: kind).help(programBadge?.cleanedTitle().map { "\(ProgramStatusShown(state: state, kind: kind).label): \($0)" } ?? "")
             case .input:
                 // A word in a capsule, not color alone (FR-T06); the tab's value speaks it.
                 Label(L("Input"), systemImage: "keyboard").labelStyle(.titleAndIcon).font(.system(size: 10, weight: .medium)).lineLimit(1)
@@ -657,7 +664,7 @@ public struct WorkspaceRootView: View {
             // The tint sits above the opaque active background, so a selected tab keeps it.
             .background(tab.color.map { $0.swatchColor.opacity(selected ? 0.2 : 0.12) } ?? .clear)
             .background(selected ? model.themeColor(.activeTabBackground) : .clear)
-            .overlay(alignment: .top) { tabTopEdge(tab, busy: busy, progress: progress, agentState: agentBadge?.state) }
+            .overlay(alignment: .top) { tabTopEdge(tab, busy: busy, progress: progress, agentState: agentBadge?.state, programWorking: model.programWorking(tabID: tab.id)) }
             .overlay(alignment: .bottom) {
                 // Every tab on a host that's down, selected or not, until its panes are back (FR-RW07).
                 if selected || linkDown != nil { Rectangle().fill(linkDown != nil ? Color.red : model.themeColor(.accent)).frame(height: model.increaseContrast ? 3 : 2) }
@@ -690,9 +697,9 @@ public struct WorkspaceRootView: View {
     }
 
     /// Progress outranks a working agent's thread, then the busy bar, then the color label stripe.
-    @ViewBuilder private func tabTopEdge(_ tab: WorkspaceTab, busy: Bool, progress: TerminalProgress?, agentState: AgentState?) -> some View {
+    @ViewBuilder private func tabTopEdge(_ tab: WorkspaceTab, busy: Bool, progress: TerminalProgress?, agentState: AgentState?, programWorking: Bool) -> some View {
         let fill = tab.color?.swatchColor ?? model.themeColor(.accent)
-        switch TabTopEdgeKind.resolve(hasProgress: progress != nil, agentState: agentState, busy: busy, hasLabel: tab.color != nil) {
+        switch TabTopEdgeKind.resolve(hasProgress: progress != nil, agentState: agentState, programWorking: programWorking, busy: busy, hasLabel: tab.color != nil) {
         case .progress:
             if let progress {
                 let barFill =
@@ -1532,6 +1539,14 @@ public struct LaunchSettingsView: View {
                             helpColor: model.appearance.clipboardWriteAccess == .everywhere ? model.themeColor(.warning) : nil)
                     }
                     .accessibilityIdentifier("settings.clipboardWriteAccess")
+                }
+                Section(L("SSH hosts")) {
+                    Toggle(isOn: appearanceSetting(\.newHostsRequirePostQuantum)) {
+                        SettingsLabel(
+                            L("New SSH hosts require safe connections"),
+                            help: L("Hosts you add from now on start with post-quantum key exchange required. Saved hosts keep their own setting, which you can change in the host library."))
+                    }
+                    .accessibilityIdentifier("settings.newHostsRequirePostQuantum")
                 }
             }
             .settingsFormStyle()

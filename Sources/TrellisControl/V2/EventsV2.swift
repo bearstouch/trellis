@@ -33,9 +33,9 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
             ),
             (.selection, ["selection.space", "selection.tab", "selection.pane"]),
             (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged", "session.resized"]),
-            (.attention, ["pane.needsInput", "pane.progress", "tab.busy"]),
+            (.attention, ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy"]),
             (.shell, ["command.started", "command.finished", "folder.changed"]),
-            (.agent, ["agent.state", "agent.settings", "agent.started", "agent.ended", "agent.availability"]),
+            (.agent, ["agent.state", "agent.settings", "agent.conversation", "agent.started", "agent.ended", "agent.availability"]),
             (.remote, ["remote.link", "remote.helper"]),
             (.project, ["project.created", "project.updated", "project.deleted", "project.launched"]),
             (.task, ["task.run"]),
@@ -49,7 +49,9 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
     }()
 
     /// Live status reported at most once per window per resource and type (the latest state wins).
-    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "tab.busy", "agent.state", "agent.settings", "session.resized"]
+    public static let coalescedTypes: Set<String> = [
+        "pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings", "agent.conversation", "session.resized"
+    ]
 }
 
 /// A host an event concerns. Remote link and helper events need the host's current approval (`connectionRevision`);
@@ -195,6 +197,16 @@ extension EventDraftV2 {
         session("session.resized", ref, ["columns": .number(Double(columns)), "rows": .number(Double(rows))])
     }
 
+    /// `pane.programStatus` (FR-PS10): the shown status, or `cleared: true`. The program's title and message are its output,
+    /// so they need session.output.read.
+    public static func programStatus(_ ref: PaneRefV2, _ status: ProgramStatusShown?) -> Self {
+        guard let status else { return pane("pane.programStatus", ref, ["cleared": .bool(true)]) }
+        var event = pane("pane.programStatus", ref, ProgramStatusJSONV2.members(status))
+        event.fieldRules["title"] = .capability(.sessionOutputRead)
+        event.fieldRules["msg"] = .capability(.sessionOutputRead)
+        return event
+    }
+
     public static func tabBusy(tab: UUID, space: UUID, busy: Bool) -> Self {
         Self("tab.busy", kind: "tab", id: tab, spaceID: space, data: ["busy": .bool(busy)])
     }
@@ -218,11 +230,24 @@ extension EventDraftV2 {
 
     /// `since` is when the run entered `state`, the same instant `agent.runs` reports: a client that answers this state
     /// change names it exactly with it (`expectedStateSince`, FR-MC14), however late the event was delivered.
-    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, since: Date? = nil) -> Self {
+    /// FR-AR10: the conversation ID is shown only with session.execute, like a pane's `folder`.
+    public static func agentState(
+        _ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, since: Date? = nil, conversationID: String? = nil
+    ) -> Self {
         var data: [String: JSONValue] = ["agentId": .string(agentID), "state": .string(state.rawValue)]
         if let previous { data["previous"] = .string(previous.rawValue) }
         if let since { data["since"] = .string(ConventionsV2.timestamp(since)) }
-        return session("agent.state", ref, data)
+        if let conversationID { data["conversationId"] = .string(conversationID) }
+        var event = session("agent.state", ref, data)
+        event.fieldRules["conversationId"] = .capability(.sessionExecute)
+        return event
+    }
+
+    /// FR-AR10: the pane's agent reported a new conversation. Without session.execute the event says only that it changed.
+    public static func agentConversation(_ ref: PaneRefV2, agentID: String, conversationID: String) -> Self {
+        var event = session("agent.conversation", ref, ["agentId": .string(agentID), "conversationId": .string(conversationID)])
+        event.fieldRules["conversationId"] = .capability(.sessionExecute)
+        return event
     }
 
     /// Agent-reported model names are untrusted text, returned as data.
@@ -352,6 +377,7 @@ extension EventDraftV2 {
             if previous.port != host.port { changed.append("port") }
             if previous.identityFile != host.identityFile { changed.append("identityFile") }
             if previous.tags != host.tags { changed.append("tags") }
+            if previous.requirePostQuantum != host.requirePostQuantum { changed.append("requirePostQuantum") }
             if previous.savedPassword != host.savedPassword { changed.append("password") }
             events.append(Self.host("host.updated", id: host.id, revision: host.revision, connectionRevision: host.connectionRevision, changed: changed))
         }

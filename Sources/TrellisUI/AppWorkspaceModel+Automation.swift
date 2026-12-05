@@ -208,6 +208,7 @@ extension AppWorkspaceModel {
         guard let pane = result.snapshot.panes[paneID] else { throw .store(.notFound) }
         terminal.adapter.detach()
         attachTerminal(pane)
+        forgetConversationResume(paneID: paneID)
         publish(result.snapshot)
         return .closed
     }

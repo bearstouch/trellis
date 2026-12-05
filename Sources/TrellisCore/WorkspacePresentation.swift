@@ -68,4 +68,8 @@ public struct WindowRectangle: Equatable, Sendable {
             x: min(max(x, display.x), display.x + display.width - w),
             y: min(max(y, display.y), display.y + display.height - h), width: w, height: h)
     }
+    /// A window of the given size centered over this one, kept inside `display` (the parent's visible screen frame).
+    public func centering(width: Double, height: Double, within display: Self) -> Self {
+        Self(x: x + (self.width - width) / 2, y: y + (self.height - height) / 2, width: width, height: height).constrained(to: [display])
+    }
 }

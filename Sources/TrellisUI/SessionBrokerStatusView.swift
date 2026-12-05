@@ -9,6 +9,7 @@ struct SessionBrokerStatusView: View {
     @State private var local: BrokerStatus?
     @State private var remote: [RemoteBrokerStatus] = []
     @State private var loading = false
+    @State private var confirmingStop = false
 
     var body: some View {
         Form {
@@ -51,6 +52,12 @@ struct SessionBrokerStatusView: View {
         .settingsFormStyle()
         .accessibilityElement(children: .contain).accessibilityIdentifier("settings.sessionBroker")
         .task { refresh() }
+        .confirmationDialog(L("Stop this session broker?"), isPresented: $confirmingStop) {
+            Button(L("Stop Broker and Its Sessions"), role: .destructive, action: stopUnusable)
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("Every session it keeps ends. Programs running in them are hung up and can't be reconnected."))
+        }
     }
 
     @ViewBuilder private var localStatus: some View {
@@ -58,7 +65,8 @@ struct SessionBrokerStatusView: View {
         case nil: Text(L("Checking…")).foregroundStyle(.secondary)
         case .notRunning?: Text(L("Not running. It starts with the next new session."))
         case .busy?: Label(L("Running, but another Trellis is connected to it."), systemImage: "exclamationmark.triangle")
-        case .incompatible?: Label(L("Running an older or newer version this Trellis can't use."), systemImage: "exclamationmark.triangle")
+        case .incompatible?: unusable(L("Running an older or newer version this Trellis can't use."))
+        case .replaced?: unusable(L("Started by a Trellis that has since been updated or removed, so this Trellis can't use it or its sessions."))
         case .connected(let details)?:
             LabeledContent {
                 Text(sessionCounts(running: details.running, ended: details.ended)).foregroundStyle(.secondary)
@@ -68,6 +76,27 @@ struct SessionBrokerStatusView: View {
                     SettingsNote(text: L("Only this Trellis can connect: the broker checks every connection's user and executable (%@).", details.clientPath))
                 }
             }
+        }
+    }
+
+    /// A broker that can only be stopped: say why, and offer Stop (confirmed: it ends its sessions).
+    private func unusable(_ reason: String) -> some View {
+        LabeledContent {
+            Button(L("Stop…")) { confirmingStop = true }.disabled(loading).accessibilityIdentifier("settings.sessionBroker.stop")
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(reason, systemImage: "exclamationmark.triangle")
+                SettingsNote(text: L("New sessions don't survive quitting Trellis until it is stopped."))
+            }
+        }
+    }
+
+    private func stopUnusable() {
+        loading = true
+        Task {
+            await model.stopUnusableSessionBroker()
+            loading = false
+            refresh()
         }
     }
 

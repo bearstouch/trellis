@@ -70,7 +70,9 @@ final class AgentTopicForPhoneTests: XCTestCase {
     /// adding a field to one of them fails here until someone checks it carries no private text.
     func testEventsOnThePhonesTopicsCarryOnlyPinnedFields() throws {
         let allowed: [String: Set<String>] = [
-            "agent.state": ["agentId", "state", "previous", "since", "paneId"],
+            // conversationId is an opaque identifier, sent only with session.execute (FR-AR10), never conversation text.
+            "agent.state": ["agentId", "state", "previous", "since", "conversationId", "paneId"],
+            "agent.conversation": ["agentId", "conversationId", "paneId"],
             "agent.started": ["agentId", "paneId"],
             "agent.ended": ["agentId", "paneId"],
             // The model name and effort level the agent reported: identifiers, never conversation text.
@@ -78,7 +80,8 @@ final class AgentTopicForPhoneTests: XCTestCase {
             "agent.availability": ["status", "hostId"]
         ]
         let sample: [EventDraftV2] = [
-            .agentState(refA, agentID: "a", state: .needsInput, previous: .working, since: clock.now), .agentStarted(refA, agentID: "a"), .agentEnded(refA, agentID: "a"),
+            .agentState(refA, agentID: "a", state: .needsInput, previous: .working, since: clock.now, conversationID: "c"),
+            .agentConversation(refA, agentID: "a", conversationID: "c"), .agentStarted(refA, agentID: "a"), .agentEnded(refA, agentID: "a"),
             .agentSettings(refA, agentID: "a", settings: AgentSettings(model: "opus", effort: "high")), .agentAvailability(agentID: "a", status: "installed")
         ]
         XCTAssertEqual(Set(sample.map(\.type)), Set(EventTopicV2.types.filter { $0.value == .agent }.keys), "every agent event type is pinned")

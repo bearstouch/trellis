@@ -27,6 +27,8 @@ public protocol BrokerSessionSink: AnyObject {
 
 public enum BrokerClientError: Error, Equatable, Sendable {
     case unavailable, untrustedPeer, incompatible, closed, queueFull, timedOut
+    /// The peer is our helper's name but its executable is gone: a broker an update (or a deleted copy) left running.
+    case replacedPeer
     case failed(code: String, errno: Int32)
 }
 
@@ -57,9 +59,13 @@ public final class BrokerConnection {
     private final class DecoderBox: @unchecked Sendable { var decoder = BrokerFrameDecoder() }
 
     /// Connects to `socketPath` and proves the listener is our user's `brokerExecutable`.
-    public static func connect(socketPath: String, brokerExecutable: String) throws(BrokerClientError) -> BrokerConnection {
+    /// `acceptReplaced` lets a replaced broker through, only to be stopped: its executable can no longer be verified.
+    public static func connect(socketPath: String, brokerExecutable: String, acceptReplaced: Bool = false) throws(BrokerClientError) -> BrokerConnection {
         guard BrokerFiles.isOwnedSocket(socketPath), let fd = BrokerFiles.connect(socketPath) else { throw .unavailable }
-        guard BrokerFiles.peerRuns(fd, executable: brokerExecutable) else { systemClose(fd); throw .untrustedPeer }
+        if !BrokerFiles.peerRuns(fd, executable: brokerExecutable) {
+            let replaced = BrokerFiles.peerIsReplaced(fd, executable: brokerExecutable)
+            guard replaced, acceptReplaced else { systemClose(fd); throw replaced ? .replacedPeer : .untrustedPeer }
+        }
         BrokerFiles.configure(fd)
         return BrokerConnection(fd: fd)
     }
@@ -76,7 +82,8 @@ public final class BrokerConnection {
     /// v2 and name their client ID.
     public func hello(minimumVersion: Int = BrokerProtocol.minimumVersion, clientID: String? = nil) async throws {
         let message = BrokerMessage.hello(
-            protocolVersion: minimumVersion, features: [BrokerProtocol.inputRejectedFeature, BrokerProtocol.agentEventsFeature, BrokerProtocol.agentInfoFeature], maximumVersion: BrokerProtocol.version,
+            protocolVersion: minimumVersion, features: [BrokerProtocol.inputRejectedFeature, BrokerProtocol.agentEventsFeature, BrokerProtocol.agentInfoFeature, BrokerProtocol.agentConversationFeature],
+            maximumVersion: BrokerProtocol.version,
             clientID: clientID)
         switch try await request(message) {
         case .welcome(let version, let pid, let info) where version >= minimumVersion && version <= BrokerProtocol.version:

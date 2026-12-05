@@ -69,4 +69,31 @@ final class TerminalProgressTests: XCTestCase {
         let live = [paneID: WorkspaceAccessibility.LiveSession(state: .running, progress: TerminalProgress(state: .normal, percent: 40))]
         XCTAssertEqual(WorkspaceAccessibility(snapshot: snapshot, live: live).panes.first?.value, "Running, progress 40 percent")
     }
+
+    /// FR-PS06: OSC 9;4 and a program's working record both feed the top edge; the more recently updated one shows.
+    func testMostRecentOfOSC94AndRecordProgressShown() {
+        let osc = TerminalProgress(state: .normal, percent: 20), record = TerminalProgress(state: .normal, percent: 70)
+        let early = Date(timeIntervalSinceReferenceDate: 1), late = Date(timeIntervalSinceReferenceDate: 2)
+        XCTAssertEqual(TerminalProgress.latest(osc: (osc, early), record: (record, late)), record)
+        XCTAssertEqual(TerminalProgress.latest(osc: (osc, late), record: (record, early)), osc)
+        XCTAssertEqual(TerminalProgress.latest(osc: nil, record: (record, early)), record)
+        XCTAssertEqual(TerminalProgress.latest(osc: (osc, early), record: nil), osc)
+        XCTAssertNil(TerminalProgress.latest(osc: nil, record: nil))
+        XCTAssertEqual(ProgramStatusShown(state: .working, progress: 70).terminalProgress, record)
+        XCTAssertNil(ProgramStatusShown(state: .blocked, progress: 70).terminalProgress, "Only a working record fills the bar")
+        XCTAssertNil(ProgramStatusShown(state: .working).terminalProgress, "Without a percentage it is the moving edge instead")
+    }
+
+    func testPaneAccessibilityValueSpeaksProgramStatus() {
+        var snapshot = WorkspaceSnapshot()
+        let spaceID = UUID(), tabID = UUID(), paneID = UUID(), sessionID = UUID()
+        snapshot.spaces = [Space(id: spaceID, name: "W", tabIDs: [tabID], activeTabID: tabID)]
+        snapshot.activeSpaceID = spaceID
+        snapshot.tabs[tabID] = WorkspaceTab(id: tabID, spaceID: spaceID, title: "T", root: .pane(paneID), activePaneID: paneID)
+        snapshot.panes[paneID] = WorkspacePane(id: paneID, tabID: tabID, sessionID: sessionID, title: "Server")
+        let live = [paneID: WorkspaceAccessibility.LiveSession(state: .running, programStatus: ProgramStatusShown(state: .error))]
+        let pane = WorkspaceAccessibility(snapshot: snapshot, live: live).panes.first
+        XCTAssertEqual(pane?.label, "Terminal Server")
+        XCTAssertEqual(pane?.value, "Running, error")
+    }
 }

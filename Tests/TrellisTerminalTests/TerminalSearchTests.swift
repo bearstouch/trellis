@@ -25,6 +25,91 @@ final class TerminalSearchTests: XCTestCase {
     }
 
     @MainActor
+    func testCopyModeSearchStartsFromCursor() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        defer { native.adapter.detach() }
+        let view = try XCTUnwrap(native.view as? AccessibleTerminalView)
+        native.adapter.receive(Data("error one\r\nok\r\nerror two\r\nerror three\r\n".utf8))
+        native.enterCopyMode()
+        view.copyMode.handle(.character("g"))
+        view.copyMode.handle(.character("j"))
+        // `/` opens the find bar; Return moves the cursor to the next match below it and closes the bar, keeping copy mode.
+        view.copyMode.handle(.character("/"))
+        XCTAssertTrue(native.searchVisible)
+        native.searchQuery = "error"
+        native.submitSearch()
+        XCTAssertFalse(native.searchVisible)
+        XCTAssertTrue(native.copyModeActive)
+        XCTAssertEqual(view.copyMode.state?.cursor, CopyModePosition(row: 2, col: 0))
+        XCTAssertFalse(view.selection.active)
+        // No match keeps the bar open and the cursor where it was.
+        view.copyMode.handle(.character("?"))
+        native.searchQuery = "missing"
+        native.submitSearch()
+        XCTAssertTrue(native.searchVisible)
+        XCTAssertTrue(native.searchStatus.hasPrefix("No match"))
+        // Escape in the bar returns to copy mode at the old cursor.
+        native.closeSearch()
+        XCTAssertTrue(native.copyModeActive)
+        XCTAssertEqual(view.copyMode.state?.cursor, CopyModePosition(row: 2, col: 0))
+    }
+
+    @MainActor
+    func testCopyModeRepeatSearchReverses() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        defer { native.adapter.detach() }
+        let view = try XCTUnwrap(native.view as? AccessibleTerminalView)
+        native.adapter.receive(Data("error one\r\nerror two\r\nerror three\r\n".utf8))
+        native.enterCopyMode()
+        view.copyMode.handle(.character("g"))
+        view.copyMode.handle(.character("/"))
+        native.searchQuery = "error"
+        native.submitSearch()
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 1)
+        view.copyMode.handle(.character("n"))
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 2)
+        view.copyMode.handle(.character("N"))
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 1)
+        // A `?` search makes `n` go up and `N` down.
+        view.copyMode.handle(.character("?"))
+        native.submitSearch()
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 0)
+        view.copyMode.handle(.character("N"))
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 1)
+        // A plain find bar still selects matches as before.
+        native.exitCopyMode()
+        native.showSearch()
+        native.submitSearch()
+        XCTAssertTrue(view.selection.active)
+    }
+
+    @MainActor
+    func testCopyModeRepeatSearchCountWrapsAround() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        defer { native.adapter.detach() }
+        let view = try XCTUnwrap(native.view as? AccessibleTerminalView)
+        native.adapter.receive(Data("error one\r\nerror two\r\nerror three\r\n".utf8))
+        native.enterCopyMode()
+        view.copyMode.handle(.character("g"))
+        view.copyMode.handle(.character("/"))
+        native.searchQuery = "error"
+        native.submitSearch()
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 1)
+        // 9,999 more matches over a cycle of three: 9,999 % 3 == 0, so the cursor ends where it started.
+        for digit in "9999" { view.copyMode.handle(.character(digit)) }
+        let started = Date()
+        view.copyMode.handle(.character("n"))
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 1)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        view.copyMode.handle(.character("4"))
+        view.copyMode.handle(.character("n"))
+        XCTAssertEqual(view.copyMode.state?.cursor.row, 2)
+    }
+
+    @MainActor
     func testUnicodeSearchNavigatesMatches() throws {
         _ = NSApplication.shared
         let native = NativeTerminal()

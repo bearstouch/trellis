@@ -130,6 +130,21 @@ final class AutomationSessionTests: XCTestCase {
         XCTAssertEqual(received, "6c 73 0d", "Exactly the command plus one carriage return")
     }
 
+    /// FR-CM13: the grant authorizes automation input, so copy mode doesn't hold it back, and the mode stays on.
+    @MainActor
+    func testSendInputReachesPaneInCopyMode() async throws {
+        let h = try Harness()
+        try await h.grant("full")
+        let live = try await liveSpace(h)
+        defer { live.terminal.close() }
+        live.terminal.native.enterCopyMode()
+        XCTAssertTrue(live.terminal.native.copyModeActive)
+        let id = live.terminal.native.sessionID.uuidString
+        _ = try result(try await h.call("session.sendInput", ["id": id, "text": "ls"]))
+        try await live.terminal.waitFor("6c 73")
+        XCTAssertTrue(live.terminal.native.copyModeActive)
+    }
+
     @MainActor
     func testDisconnectDoesNotReplayOrClose() async throws {
         let h = try Harness()

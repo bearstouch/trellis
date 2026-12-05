@@ -190,12 +190,56 @@
             XCTAssertEqual(attachment.agentInfo, "info model=claude-sonnet-5-5")
         }
 
+        /// FR-AR01: the conversation reaches the app once per change, apart from the settings, and a re-attach gets it even
+        /// when a model report came after it; a subagent's payload names none.
+        func testConversationSurvivesReattachAfterLaterModelInfo() async throws {
+            let launcher = try launcher()
+            let (socket, first) = try await start(launcher)
+            var events: [String] = []
+            first.onAgentEvent = { events.append($1) }
+            let agentSocket = BrokerFiles.parent(socket) + "/" + BrokerProtocol.agentSocketName
+            let id = UUID()
+            let sink = Sink()
+            first.register(sink, sessionID: id)
+            let script = """
+                printf '%s' '{"session_id":"conv-1","prompt":"secret"}' | "$HELPER" agent-hook start
+                printf '%s' '{"session_id":"conv-1"}' | "$HELPER" agent-hook working
+                printf '%s' '{"session_id":"sub","agent_id":"a1"}' | "$HELPER" agent-hook working
+                printf '%s' '{"session_id":"conv-2"}' | "$HELPER" agent-hook start
+                printf '%s' '{"session_id":"conv-2"}' | "$HELPER" agent-hook working
+                printf '%s' '{"to_model":"claude-sonnet-5-5","session_id":"conv-3"}' | "$HELPER" agent-hook info
+                printf 'sent\n'; exec sleep 600
+                """
+            let reply = try await first.request(
+                .spawn(
+                    BrokerSpawnRequest(
+                        sessionID: id, executable: "/bin/sh", arguments: ["/bin/sh", "-c", script],
+                        environment: [
+                            "PATH=/usr/bin:/bin", "HELPER=\(launcher.helperPath)", "\(BrokerProtocol.agentSocketVariable)=\(agentSocket)",
+                            "\(BrokerProtocol.agentNonceVariable)=\(AgentHook.makeNonce())"
+                        ], directory: "/", columns: 80, rows: 24)))
+            guard case .spawned = reply else { return XCTFail("\(reply)") }
+            try await waitFor { sink.text.contains("sent") && events.count >= 8 }
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(
+                events, ["start", "working", "info conversation=conv-1", "working", "start", "working", "info conversation=conv-2", "info model=claude-sonnet-5-5"],
+                "Only a turn names the conversation (a start or model switch may name one with no transcript yet); a repeated ID is sent once; a subagent's names none")
+            first.close()
+
+            let second = try await connect(launcher, socket: socket)
+            second.register(Sink(), sessionID: id)
+            guard case .attached(let attachment) = try await second.request(.attach(sessionID: id, columns: 80, rows: 24)) else { return XCTFail("No attach") }
+            XCTAssertEqual(attachment.agentInfo, "info model=claude-sonnet-5-5")
+            XCTAssertEqual(attachment.agentConversation, "info conversation=conv-2", "A later model report never hides the conversation")
+        }
+
         func testInputOverTheLimitIsReportedNotDroppedSilently() async throws {
             let launcher = try launcher()
             let (_, connection) = try await start(launcher)
             let sink = Sink()
-            // A program that never reads: input piles up in the broker.
-            let id = try await spawn(connection, "printf 'ready\\n'; exec sleep 600", sink: sink)
+            // A program that never reads: input piles up in the broker. Raw mode, because a canonical-mode tty discards a line
+            // past its buffer instead of blocking the writer, and then whether a backlog builds depends on timing (CI lost it).
+            let id = try await spawn(connection, "stty raw -echo; printf 'ready\\n'; exec sleep 600", sink: sink)
             try await waitFor { sink.text.contains("ready") }
             let chunk = Data(repeating: UInt8(ascii: "x"), count: 512 * 1024)
             for _ in 0..<4 { try connection.sendInput(chunk, sessionID: id) }

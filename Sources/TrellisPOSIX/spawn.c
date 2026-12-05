@@ -19,6 +19,7 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <libproc.h>
+#include <sys/sysctl.h>
 #include <sys/un.h>
 #include <util.h>
 #include <uuid/uuid.h>
@@ -327,6 +328,60 @@ long trellis_executable_path(pid_t pid, char *buffer, size_t size) {
     if (length <= 0) return -1;
     buffer[length] = 0;
     return (long)length;
+#endif
+}
+
+long trellis_process_name(pid_t pid, char *buffer, size_t size) {
+    if (size < 2) return -1;
+#if defined(__APPLE__)
+    int length = proc_name(pid, buffer, (uint32_t)size);
+    if (length <= 0) return -1;
+    buffer[length < (int)size ? length : (int)size - 1] = 0;
+    return length;
+#else
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t length = read(fd, buffer, size - 1);
+    close(fd);
+    if (length <= 0) return -1;
+    if (buffer[length - 1] == '\n') length--;
+    buffer[length] = 0;
+    return length > 0 ? (long)length : -1;
+#endif
+}
+
+long trellis_process_start_path(pid_t pid, char *buffer, size_t size) {
+    if (size < 2) return -1;
+#if defined(__APPLE__)
+    // KERN_PROCARGS2 starts with argc (int), then the path the kernel was asked to exec, NUL-terminated.
+    int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
+    size_t length = 0;
+    if (sysctl(mib, 3, NULL, &length, NULL, 0) < 0 || length <= sizeof(int)) return -1;
+    char *arguments = malloc(length);
+    if (arguments == NULL) return -1;
+    if (sysctl(mib, 3, arguments, &length, NULL, 0) < 0 || length <= sizeof(int)) { free(arguments); return -1; }
+    char *start = arguments + sizeof(int), *end = arguments + length, *cursor = start;
+    while (cursor < end && *cursor != 0) cursor++;
+    size_t count = (size_t)(cursor - start);
+    long result = -1;
+    if (cursor < end && count > 0 && count < size) { memcpy(buffer, start, count); buffer[count] = 0; result = (long)count; }
+    free(arguments);
+    return result;
+#else
+    // Linux keeps no exec path that survives a move; argv[0] is how the process was started.
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t length = read(fd, buffer, size - 1);
+    close(fd);
+    if (length <= 0) return -1;
+    buffer[length] = 0;
+    size_t count = strlen(buffer);
+    // argv[0] must end inside what was read, or it was cut short.
+    return count > 0 && (ssize_t)count < length ? (long)count : -1;
 #endif
 }
 

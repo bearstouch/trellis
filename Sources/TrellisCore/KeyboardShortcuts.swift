@@ -60,6 +60,8 @@ public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
     /// The project library (FR-PL01). The stored name predates it, so a customized ⌘O carries over.
     case showProjects = "openWorkspaceFile"
     case findInPane, findNext, findPrevious, previousPrompt, nextPrompt, clearPane
+    /// FR-CM01: keyboard selection in the focused pane.
+    case copyMode
     case zoomIn, zoomOut, actualSize, toggleSidebar, toggleFiles, toggleChanges, toggleScratchpad, toggleTasks, toggleAgents, commandPalette, jumpToDirectory
     case splitLeftRight, splitTopBottom, maximizePane
     case focusLeft, focusRight, focusUp, focusDown
@@ -87,6 +89,7 @@ public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
         case .previousPrompt: L("Previous Prompt")
         case .nextPrompt: L("Next Prompt")
         case .clearPane: L("Clear")
+        case .copyMode: L("Copy Mode")
         case .zoomIn: L("Zoom In")
         case .zoomOut: L("Zoom Out")
         case .actualSize: L("Actual Size")
@@ -127,7 +130,7 @@ public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
     public var menu: ShortcutMenu {
         switch self {
         case .newSpace, .newTab, .renameTab, .renameSpace, .closePane, .closeTab, .deleteSpace, .saveWorkspace, .showHosts, .showProjects: .file
-        case .findInPane, .findNext, .findPrevious, .previousPrompt, .nextPrompt, .clearPane: .edit
+        case .findInPane, .findNext, .findPrevious, .previousPrompt, .nextPrompt, .clearPane, .copyMode: .edit
         case .zoomIn, .zoomOut, .actualSize, .toggleSidebar, .toggleFiles, .toggleChanges, .toggleScratchpad, .toggleTasks, .toggleAgents, .commandPalette, .jumpToDirectory: .view
         case .splitLeftRight, .splitTopBottom, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
             .resizeLeft, .resizeRight, .resizeUp, .resizeDown:
@@ -150,6 +153,7 @@ public enum ShortcutAction: String, Codable, CaseIterable, Sendable {
         case .previousPrompt: KeyChord("up")
         case .nextPrompt: KeyChord("down")
         case .clearPane: KeyChord("k")
+        case .copyMode: KeyChord("c", [.command, .shift])
         case .zoomIn: KeyChord("+")
         case .zoomOut: KeyChord("-")
         case .actualSize: KeyChord("0")
@@ -288,7 +292,7 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
 
     /// Actions whose default chord shipped after saved maps already existed.
     static let laterDefaults: [ShortcutAction] = [
-        .previousPrompt, .nextPrompt, .toggleSidebar, .clearPane, .showProjects, .toggleScratchpad, .commandPalette, .jumpToDirectory, .toggleTasks, .toggleAgents, .toggleFiles, .toggleChanges, .lockWorkspace
+        .previousPrompt, .nextPrompt, .toggleSidebar, .clearPane, .showProjects, .toggleScratchpad, .commandPalette, .jumpToDirectory, .toggleTasks, .toggleAgents, .toggleFiles, .toggleChanges, .lockWorkspace, .copyMode
     ]
 
     public init(from decoder: Decoder) throws {

@@ -103,7 +103,7 @@ private struct PaneSearchField: NSViewRepresentable {
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-                terminal.findInPane(); return true
+                terminal.submitSearch(); return true
             }
             if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
                 terminal.closeSearch(); return true

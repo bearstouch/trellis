@@ -13,6 +13,12 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     @Published public var searchQuery = ""
     @Published public private(set) var searchStatus = ""
     @Published public private(set) var searchFocusRequest = UUID()
+    /// Copy mode is on (FR-CM): the pane header says so, and paste is refused.
+    @Published public private(set) var copyModeActive = false
+    /// "New output" or "No prompt marks" beside the header's Copy mode label.
+    @Published public private(set) var copyModeNotice: String?
+    /// The find bar was opened by copy mode's `/` or `?`: Return moves the copy-mode cursor (FR-CM07).
+    private var copySearchForward: Bool?
     private var hasSearchMatch = false
     private var applyingAppearance = false
     private let paneSearch = PaneTextSearch()
@@ -28,6 +34,8 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// True while replayed or restored output is parsed: replies to the program, attention,
     /// notifications, progress and the bell are all suppressed (FR-R03, FR-R04).
     public private(set) var isReplaying = false
+    /// The replay ended inside a control string, so the live bytes that finish it are still replayed output.
+    private var replayTail = false
     public var sessionID: UUID { session.id }
     public var exitCode: Int32? { session.exitCode }
     public var processID: Int32? { session.processID }
@@ -60,6 +68,10 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var onProgress: ((TerminalProgressReport) -> Void)?
     /// The grid's columns and rows changed (FR-MC11: a mirror on the phone attaches again at the new size).
     public var onResized: ((Int, Int) -> Void)?
+    /// OSC 7501 reports and clears (FR-PS01, FR-PS02), never from replayed output; the query is answered here.
+    public var onProgramStatus: ((ProgramStatusMessage) -> Void)?
+    /// A full reset (RIS) that wasn't replayed: the program's status records end with it (FR-PS03).
+    public var onFullReset: (() -> Void)?
     private var kittyNotifications = KittyNotificationAssembler()
     /// The audible half of the bell (FR-T07); injected so tests stay silent.
     var playBell: () -> Void = { NSSound.beep() }
@@ -109,6 +121,11 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         surface.canAcceptFileDrop = { [weak self] in self?.acceptsFileDrop == true }
         surface.registerForDraggedTypes([.fileURL])
         surface.onSearchRequested = { [weak self] in self?.showSearch() }
+        surface.copyMode.onChange = { [weak self] in self?.copyModeChanged() }
+        surface.copyMode.onSearchRequested = { [weak self] forward in
+            self?.showSearch()
+            self?.copySearchForward = forward
+        }
         surface.onContentsChanged = { [weak self] in self?.invalidateSearchForOutput() }
         surface.onBell = { [weak self] in if self?.isReplaying == false { self?.onAttentionRequested?() } }
         surface.doubleClickSelection = { [weak surface] position in
@@ -124,6 +141,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         observeInlineImages()
         session.onOutput = { [weak self] data in
             self?.adapter.receive(data)
+            if self?.replayTail == true, self?.terminalView.getTerminal().isInsideControlString == false { self?.replayTail = false }
             if !data.isEmpty {
                 self?.onOutputData?(data)
                 self?.onOutput?()
@@ -223,9 +241,13 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         let bookmark = TerminalSelectionBookmark(terminalView)
         let font = NativeTerminalFont.font(NativeTerminalFont.choice(for: settings.fontName), size: settings.fontSize)
         if terminalView.font != font {
-            terminalView.getTerminal().reflowCursorLine = true
-            terminalView.font = font
-            terminalView.getTerminal().reflowCursorLine = false
+            let change = {
+                self.terminalView.getTerminal().reflowCursorLine = true
+                self.terminalView.font = font
+                self.terminalView.getTerminal().reflowCursorLine = false
+            }
+            // Copy mode's cursor keeps its text across the reflow (FR-CM09).
+            if let mode = terminalView.activeCopyMode { mode.reflow(change) } else { change() }
             paneSearch.reset()
         }
         // Each property redraws only when its value changes; none resizes the grid.
@@ -243,6 +265,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
             terminalView.scrollback = TerminalScrollback(budget: ScrollbackBudget(lineLimit: settings.scrollbackLines), historyEvicted: evicted)
             terminalView.changeScrollback(settings.scrollbackLines)
             terminalView.scrollback.enforce(on: terminalView)
+            terminalView.activeCopyMode?.outputArrived()
         }
         bookmark?.restore(in: terminalView)
         backgroundOpacity = settings.backgroundOpacity
@@ -303,16 +326,51 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// Clears the pane's scrollback and the screen above the prompt (FR-C07); the session is untouched.
     public func clear() { terminalView.clearTerminal(nil) }
     public func showSearch() {
+        copySearchForward = nil
         searchVisible = true
         searchFocusRequest = UUID()
         searchStatus = searchQuery.isEmpty ? historyNoticeText : L("Search again") + " · " + historyNoticeText
     }
     public func closeSearch() {
+        copySearchForward = nil
         searchVisible = false
         terminalView.clearSearch()
         paneSearch.reset()
         hasSearchMatch = false
+        // Escape from a copy-mode search returns to the cursor where it was.
+        terminalView.activeCopyMode?.refresh()
         if terminalView.window?.makeFirstResponder(terminalView) == true { onFocused?() }
+    }
+    /// Return in the find bar. A search opened by copy mode moves its cursor to the next match from it and closes the
+    /// bar, keeping copy mode; without a match the bar stays open (FR-CM07).
+    public func submitSearch() {
+        guard let forward = copySearchForward, let mode = terminalView.activeCopyMode else { findInPane(); return }
+        if mode.search(searchQuery, forward: forward) {
+            closeSearch()
+        } else {
+            searchStatus = L("No match") + " · " + historyNoticeText
+        }
+    }
+
+    // MARK: Copy mode (FR-CM)
+
+    public func toggleCopyMode() { if copyModeActive { exitCopyMode() } else { enterCopyMode() } }
+    public func enterCopyMode() {
+        guard !adapter.isDetached else { return }
+        if searchVisible { closeSearch() }
+        terminalView.copyMode.enter()
+    }
+    public func exitCopyMode() { terminalView.activeCopyMode?.exit() }
+    private func copyModeChanged() {
+        let mode = terminalView.copyMode
+        if copyModeActive != mode.isActive { copyModeActive = mode.isActive }
+        let notice: String? =
+            switch mode.notice {
+            case .newOutput: L("New output")
+            case .noPromptMarks: L("No prompt marks")
+            case nil: nil
+            }
+        if copyModeNotice != notice { copyModeNotice = notice }
     }
     @discardableResult
     public func findInPane(forward: Bool = true, reset: Bool = false) -> Bool {
@@ -339,6 +397,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         return winsize(ws_row: UInt16(clamping: terminal.rows), ws_col: UInt16(clamping: terminal.cols), ws_xpixel: 0, ws_ypixel: 0)
     }
     private func processTerminated(exitCode: Int32?) {
+        exitCopyMode()
         passwordCheck?.cancel(); passwordCheck = nil
         updatePasswordPrompt(false)
         onExit?(exitCode)
@@ -367,27 +426,48 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         let terminal = terminalView.getTerminal()
         // The OSC 9 handler replaces upstream's, so 9;4 progress reaches only `onProgress` and the engine's bar stays hidden.
         terminal.registerOscHandler(code: 9) { [weak self, weak terminal] data in
+            guard let self else { return }
+            let replayed = self.replayedString()
             if let report = terminal?.parseProgressReport(data) {
-                if self?.isReplaying == false { self?.onProgress?(TerminalProgressReport(report)) }
+                if !replayed { self.onProgress?(TerminalProgressReport(report)) }
                 return
             }
-            guard let self, !self.isReplaying, TerminalNotification.isNotification(osc9: data) else { return }
+            guard !replayed, TerminalNotification.isNotification(osc9: data) else { return }
             self.onAttentionRequested?()
             if let notification = TerminalNotification.parse(osc9: data) { self.onNotification?(notification) }
         }
         terminal.registerOscHandler(code: 777) { [weak self] data in
-            guard let self, !self.isReplaying, data.starts(with: Array("notify;".utf8)) else { return }
+            guard let self, !self.replayedString(), data.starts(with: Array("notify;".utf8)) else { return }
             self.onAttentionRequested?()
             if let notification = TerminalNotification.parse(osc777: data) { self.onNotification?(notification) }
         }
         terminal.registerOscHandler(code: 99) { [weak self, weak terminal] data in
-            guard let self, !self.isReplaying else { return }
+            guard let self, !self.replayedString() else { return }
             switch self.kittyNotifications.receive(data) {
             case .notification(let notification): self.onAttentionRequested?(); self.onNotification?(notification)
             case .reply(let text): terminal?.sendResponse(text: text)
             case nil: break
             }
         }
+        // FR-PS: replayed output never creates, changes or clears a record, and never gets a reply (FR-PS08).
+        terminal.registerOscHandler(code: 7501) { [weak self, weak terminal] data in
+            guard let self, let terminal, !self.replayedString(), let message = ProgramStatusMessage.parse(data) else { return }
+            if message == .query {
+                terminal.sendResponse(text: ProgramStatusMessage.queryReply(bel: terminal.oscTerminator == 0x07))
+            } else {
+                self.onProgramStatus?(message)
+            }
+        }
+        terminal.onFullReset = { [weak self] in if self?.isReplaying == false { self?.onFullReset?() } }
+    }
+
+    /// Replayed output, or the first control string after a replay that ended inside it (FR-R03, FR-PS08): the tail
+    /// that live output finishes is the replay's, so it never answers, notifies or reports.
+    private func replayedString() -> Bool {
+        if isReplaying { return true }
+        guard replayTail else { return false }
+        replayTail = false
+        return true
     }
 
     /// iTerm2's inline image protocol (FR-IM01–FR-IM04) replaces upstream's OSC 1337 handling, which would decode
@@ -530,6 +610,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         isReplaying = true
         defer { isReplaying = false }
         adapter.receive(data)
+        replayTail = terminalView.getTerminal().isInsideControlString
     }
 
     /// The pane's retained plain text, for the scrollback file (FR-R04).
@@ -563,7 +644,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var allowsClipboardWrite: () -> Bool = { false }
     /// OSC 52 writes reach the clipboard only when allowed, never from replayed output; reads are always denied.
     public func clipboardCopy(source: TerminalView, content: Data) {
-        guard !isReplaying, allowsClipboardWrite(), let text = ClipboardWritePolicy.text(content) else { return }
+        guard !replayedString(), allowsClipboardWrite(), let text = ClipboardWritePolicy.text(content) else { return }
         terminalView.writeClipboard(text)
     }
     public func clipboardRead(source: TerminalView) -> Data? { nil }
@@ -686,7 +767,7 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     }
     public func setTerminalTitle(source: TerminalView, title: String) {}
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    public func scrolled(source: TerminalView, position: Double) {}
+    public func scrolled(source: TerminalView, position: Double) { terminalView.activeCopyMode?.viewScrolled() }
     public func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
 

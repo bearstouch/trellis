@@ -63,6 +63,21 @@ final class AppShellTests: XCTestCase {
         XCTAssertTrue([invalid.x, invalid.y, invalid.width, invalid.height].allSatisfy(\.isFinite))
     }
 
+    func testAuxiliaryWindowCentersOverWorkspaceWindowOnItsDisplay() {
+        // A secondary display left of the main one, with the workspace window on it.
+        let secondary = WindowRectangle(x: -1920, y: 0, width: 1920, height: 1080)
+        let parent = WindowRectangle(x: -1700, y: 100, width: 1400, height: 800)
+        XCTAssertEqual(parent.centering(width: 1000, height: 600, within: secondary), WindowRectangle(x: -1500, y: 200, width: 1000, height: 600))
+        // Near an edge the panel stays on the parent's display.
+        let edge = WindowRectangle(x: -1920, y: 0, width: 600, height: 400).centering(width: 1080, height: 700, within: secondary)
+        XCTAssertEqual(edge, WindowRectangle(x: -1920, y: 0, width: 1080, height: 700))
+        // Larger than the display: shrunk to fit.
+        let small = WindowRectangle(x: 0, y: 0, width: 1280, height: 720)
+        XCTAssertEqual(parent.centering(width: 1500, height: 900, within: small), WindowRectangle(x: 0, y: 0, width: 1280, height: 720))
+        let invalid = WindowRectangle(x: .nan, y: 0, width: 800, height: 600).centering(width: 900, height: 600, within: small)
+        XCTAssertTrue([invalid.x, invalid.y, invalid.width, invalid.height].allSatisfy(\.isFinite))
+    }
+
     func testSmallCanvasRetainsLayout() {
         let a = UUID(), b = UUID(), c = UUID()
         let tree = PaneLayout.split(

@@ -26,7 +26,7 @@ Trellis relies on the system and on existing tools rather than reimplementing th
 - SSH runs as `/usr/bin/ssh` inside a PTY, so the user's OpenSSH configuration, keys, agent, known-hosts policy and proxy settings all apply.
 - Host-key verification and interactive authentication stay in the terminal.
 - Trellis doesn't implement SSH. Its only credential handling is an optional per-host password in the macOS Keychain, given to ssh through `SSH_ASKPASS` for its password prompt only ([FR-H06–FR-H09](features/ssh-hosts.md#saved-passwords)). Separately, the opt-in agent usage view reads, but never writes, Claude Code's own Keychain sign-in ([FR-AG23](features/agents.md#requirements)).
-- Arguments are built without a shell. There's no unrestricted "extra arguments" field, and destinations that start with `-` or contain control characters are rejected.
+- Arguments are built without a shell. There's no unrestricted "extra arguments" field, and destinations that start with `-` or contain control characters are rejected. The only option Trellis adds by itself is the post-quantum key-exchange list for hosts that require it ([FR-H10](features/ssh-hosts.md#post-quantum-key-exchange)).
 
 **INT-04 (P0).** Discovery reads literal aliases from `~/.ssh/config`, as a best effort; it isn't an OpenSSH parser.
 
@@ -70,7 +70,7 @@ See [SSH hosts](features/ssh-hosts.md).
 
 **INT-09 (P0).**
 
-- Exports are portable JSON with schema versions (`trellis.portable`, version 2): the project library and saved-host metadata, never spaces, which are what projects become once loaded. They exclude credentials (including saved host passwords and whether one exists), host and project IDs, the folders projects were launched in, output history and runtime environment values. Imports never set a password.
+- Exports are portable JSON with schema versions (`trellis.portable`, version 2): the project library and saved-host metadata, never spaces, which are what projects become once loaded. They exclude credentials (including saved host passwords and whether one exists), host and project IDs, the folders projects were launched in, output history and runtime environment values. Imports never set a password. A host's post-quantum requirement (FR-H10) is written as `requirePostQuantum: true` only when set; a host without it takes the importing Mac's new-host default, and replacing a saved host never turns its requirement off. A Trellis from before FR-H10 refuses a file with that key instead of dropping the requirement.
 - Before applying an import, Trellis previews the counts of projects and hosts, host collisions, and projects named like existing ones.
 - Version 1 exports (from before windows were renamed spaces) are still read. Their hosts and projects are imported; their windows, including any remote workspace's `remoteHostId`, are checked for shape and then skipped, and the preview says how many.
 - Host import is atomic. Existing hosts don't change unless the user explicitly picks a collision policy, and a matching alias or name alone never authorizes overwriting a host. Projects never replace existing ones; a name already in use gets " (imported)". If the projects can't be written, the hosts staged by the import are removed again.

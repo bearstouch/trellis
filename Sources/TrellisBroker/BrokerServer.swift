@@ -54,6 +54,8 @@ public final class BrokerServer: @unchecked Sendable {
         var agentEvent: String?
         /// The last `info …` its hooks reported (FR-AG19).
         var agentInfo: String?
+        /// The last `info conversation=…` (FR-AR01); never cleared by a new run, whose own report replaces it.
+        var agentConversation: String?
         var io: DispatchIO?
         #if canImport(Darwin)
             var exitSource: DispatchSourceProcess?
@@ -430,7 +432,8 @@ public final class BrokerServer: @unchecked Sendable {
                     BrokerAttachment(
                         record: session.record, nonce: session.nonce, passwordPrompt: session.promptActive, truncated: ring.truncated,
                         offset: v2 ? ring.appendedTotal : nil, resumed: v2 ? resumed : nil, agentEvent: session.agentEvent,
-                        agentInfo: client?.features.contains(BrokerProtocol.agentInfoFeature) == true ? session.agentInfo : nil)))
+                        agentInfo: client?.features.contains(BrokerProtocol.agentInfoFeature) == true ? session.agentInfo : nil,
+                        agentConversation: client?.features.contains(BrokerProtocol.agentConversationFeature) == true ? session.agentConversation : nil)))
             // Full-screen programs redraw for the newly attached view.
             if session.waitStatus == nil, !session.readEnded {
                 let group = tcgetpgrp(session.descriptor)
@@ -706,19 +709,31 @@ public final class BrokerServer: @unchecked Sendable {
     /// Only a running session's own nonce counts; the event reaches the app only if it said it can decode one.
     private func agentEvent(nonce: String, event: String) {
         guard let session = sessions.values.first(where: { $0.agentNonce == nonce && $0.waitStatus == nil }) else { return }
-        let info = event.hasPrefix(AgentHook.infoEvent + " ")
-        if info {
-            // Settings repeat with every tool call; only a change is worth a message.
-            guard session.agentInfo != event else { return }
-            session.agentInfo = event
-        } else {
+        guard event.hasPrefix(AgentHook.infoEvent + " ") else {
             session.agentEvent = event
             // A typed agent started again in the same shell (FR-AG18) starts with the app's settings cleared, so the new
             // run's first report must reach it even when it repeats the last run's.
             if event == "start" || event == "end" { session.agentInfo = nil }
+            forward(event, of: session)
+            return
         }
+        // The settings and the conversation are kept, compared and forwarded apart (FR-AG19, FR-AR01), even when one
+        // datagram carries both: they repeat with every tool call, so only a change is worth a message.
+        let (settings, conversation) = AgentHook.splitInfo(event)
+        if let settings, session.agentInfo != settings {
+            session.agentInfo = settings
+            forward(settings, of: session, needs: BrokerProtocol.agentInfoFeature)
+        }
+        if let conversation, session.agentConversation != conversation {
+            session.agentConversation = conversation
+            forward(conversation, of: session, needs: BrokerProtocol.agentConversationFeature)
+        }
+    }
+
+    /// Only to an attached client that said it can decode the event.
+    private func forward(_ event: String, of session: Session, needs feature: String? = nil) {
         guard session.attached, let client, client.greeted, client.features.contains(BrokerProtocol.agentEventsFeature),
-            !info || client.features.contains(BrokerProtocol.agentInfoFeature)
+            feature.map(client.features.contains) ?? true
         else { return }
         reply(nil, .agentEvent(sessionID: session.id, event: event))
     }

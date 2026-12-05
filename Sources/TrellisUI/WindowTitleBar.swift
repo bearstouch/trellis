@@ -83,3 +83,30 @@ struct WindowDragArea: NSViewRepresentable {
         }
     }
 }
+
+/// MAC-16: the system title bar still covers the top of the tab row, and a drag that begins there moves the window before
+/// SwiftUI sees it; no view under the pointer can refuse it. So the window stops being movable by the system while the
+/// pointer is over the tabs, and only then: everywhere else, and under sheets, it moves as any window does. Drawn behind
+/// the tabs.
+struct WindowDragBlocker: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { BlockerView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class BlockerView: NSView {
+        private var blocking = false { didSet { if blocking != oldValue { window?.isMovable = !blocking } } }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+            // A replaced area never reports the exit of the old one: when the tabs shrink or move from under a still pointer
+            // (the last tab closed by its button, the sidebar toggled), the block has to end here.
+            if blocking, let window, !visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { blocking = false }
+        }
+
+        override func mouseEntered(with event: NSEvent) { blocking = true }
+        override func mouseExited(with event: NSEvent) { blocking = false }
+        // Leaving the window (the tab row going away with the pointer still on it) must not leave it unmovable.
+        override func viewWillMove(toWindow newWindow: NSWindow?) { blocking = false; super.viewWillMove(toWindow: newWindow) }
+    }
+}

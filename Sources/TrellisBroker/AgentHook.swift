@@ -21,11 +21,19 @@ import TrellisPOSIX
 /// FR-AG19: two settings may also cross, in a second datagram, `TRELLIS-AGENT-1 <nonce> info [effort=<level>]
 /// [model=<id>]`: the reasoning effort from a fixed list and a model ID of plain ID characters, read from the payload's
 /// `effort.level`, `model` and `to_model` and nothing else. A receiver that predates it drops the datagram as malformed.
+///
+/// FR-AR01: the conversation's identifier may cross too, as `info conversation=<id>` in a datagram of its own, read
+/// from Claude Code's `session_id` (or the `session_id` the bundled OpenCode plugin sends) and from the `thread-id` of
+/// the JSON argument Codex's `notify` appends. It is an identifier, never content, and is checked by `isConversationID`.
 public enum AgentHook {
     public static let events: Set<String> = ["start", "working", "needs-input", "done", "error", "end"]
     /// The event a hook names to send only the settings (Claude Code's `PostModelSwitch`); never a state change.
     public static let infoEvent = "info"
     public static let efforts: Set<String> = ["low", "medium", "high", "xhigh", "max"]
+    /// FR-AR01: the events that carry the conversation. Claude Code names a session at `SessionStart` (and after `/clear`)
+    /// but writes its transcript only with the first prompt, so an ID from `start`, `end` or a model switch may name a
+    /// conversation `--resume` can't find; one from a turn always names one it can.
+    public static let conversationEvents: Set<String> = ["working", "needs-input", "done", "error"]
     public static let prefix = "TRELLIS-AGENT-1"
     public static let datagramLimit = 256
     /// How much of a hook's stdin is drained (and discarded) so the agent never blocks writing its payload.
@@ -58,9 +66,19 @@ public enum AgentHook {
             && value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95, 91, 93].contains($0) }
     }
 
-    /// The info event's canonical text, `info [effort=…] [model=…]`; nil when neither value is valid.
-    public static func infoEvent(effort: String?, model: String?) -> String? {
-        let fields = [effort.flatMap { efforts.contains($0) ? "effort=" + $0 : nil }, model.flatMap { isModel($0) ? "model=" + $0 : nil }].compactMap { $0 }
+    /// FR-AR02: safe as one argument: 1–128 ASCII letters, digits, `_`, `-` and `.`, not starting with `-` or `.`.
+    public static func isConversationID(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard (1...128).contains(bytes.count), bytes[0] != 45, bytes[0] != 46 else { return false }
+        return bytes.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0) }
+    }
+
+    /// The info event's canonical text, `info [effort=…] [model=…] [conversation=…]`; nil when no value is valid.
+    public static func infoEvent(effort: String?, model: String?, conversation: String? = nil) -> String? {
+        let fields = [
+            effort.flatMap { efforts.contains($0) ? "effort=" + $0 : nil }, model.flatMap { isModel($0) ? "model=" + $0 : nil },
+            conversation.flatMap { isConversationID($0) ? "conversation=" + $0 : nil }
+        ].compactMap { $0 }
         return fields.isEmpty ? nil : ([infoEvent] + fields).joined(separator: " ")
     }
 
@@ -69,18 +87,51 @@ public enum AgentHook {
         return Array("\(prefix) \(nonce) \(event)".utf8)
     }
 
+    /// FR-AR01: the conversation goes in an info datagram of its own, so a 128-byte ID always fits `datagramLimit`.
+    public static func encodeConversation(nonce: String, conversation: String) -> [UInt8]? {
+        guard isNonce(nonce), let event = infoEvent(effort: nil, model: nil, conversation: conversation) else { return nil }
+        return Array("\(prefix) \(nonce) \(event)".utf8)
+    }
+
+    /// A decoded info event split into its settings (`info effort=… model=…`) and its conversation (`info conversation=…`),
+    /// either nil when absent: the broker keeps and forwards each on its own.
+    public static func splitInfo(_ event: String) -> (settings: String?, conversation: String?) {
+        let parts = event.split(separator: " ").map(String.init)
+        guard parts.first == infoEvent else { return (nil, nil) }
+        let conversation = parts.first { $0.hasPrefix("conversation=") }.map { infoEvent + " " + $0 }
+        let settings = parts.dropFirst().filter { !$0.hasPrefix("conversation=") }
+        return (settings.isEmpty ? nil : ([infoEvent] + settings).joined(separator: " "), conversation)
+    }
+
+    /// The conversation in a decoded info event's text, if it names one.
+    public static func conversation(inInfoEvent event: String) -> String? {
+        let parts = event.split(separator: " ")
+        guard parts.first.map(String.init) == infoEvent else { return nil }
+        return parts.dropFirst().first { $0.hasPrefix("conversation=") }.map { String($0.dropFirst(13)) }
+    }
+
     /// A state event, or the canonical info event text (FR-AG19).
     public static func decode(_ bytes: [UInt8]) -> (nonce: String, event: String)? {
         guard bytes.count <= datagramLimit, bytes.allSatisfy({ (0x20...0x7e).contains($0) }) else { return nil }
         let parts = String(decoding: bytes, as: UTF8.self).split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 3, parts[0] == prefix, isNonce(parts[1]) else { return nil }
         if parts.count == 3, events.contains(parts[2]) { return (parts[1], parts[2]) }
-        guard parts[2] == infoEvent, (4...5).contains(parts.count) else { return nil }
-        var effort: String?, model: String?
+        guard parts[2] == infoEvent, (4...6).contains(parts.count) else { return nil }
+        var effort: String?, model: String?, conversation: String?
         for field in parts.dropFirst(3) {
-            if field.hasPrefix("effort="), effort == nil { effort = String(field.dropFirst(7)) } else if field.hasPrefix("model="), model == nil { model = String(field.dropFirst(6)) } else { return nil }
+            if field.hasPrefix("effort="), effort == nil {
+                effort = String(field.dropFirst(7))
+            } else if field.hasPrefix("model="), model == nil {
+                model = String(field.dropFirst(6))
+            } else if field.hasPrefix("conversation="), conversation == nil {
+                conversation = String(field.dropFirst(13))
+            } else {
+                return nil
+            }
         }
-        guard effort.map(efforts.contains) ?? true, model.map(isModel) ?? true, let event = infoEvent(effort: effort, model: model) else { return nil }
+        guard effort.map(efforts.contains) ?? true, model.map(isModel) ?? true, conversation.map(isConversationID) ?? true,
+            let event = infoEvent(effort: effort, model: model, conversation: conversation)
+        else { return nil }
         return (parts[1], event)
     }
 
@@ -89,11 +140,16 @@ public enum AgentHook {
     public static func main(arguments: [String], environment: [String: String]) -> Int32 {
         let payload = drainStandardInput()
         guard arguments.count >= 3, let socket = environment[BrokerProtocol.agentSocketVariable], let nonce = environment[BrokerProtocol.agentNonceVariable] else { return 0 }
-        if let datagram = encode(nonce: nonce, event: arguments[2]) { send(datagram, to: socket) }
-        guard events.contains(arguments[2]) || arguments[2] == infoEvent, let payload, let settings = settings(from: payload),
-            let datagram = encodeInfo(nonce: nonce, effort: settings.effort, model: settings.model)
-        else { return 0 }
-        send(datagram, to: socket)
+        let event = arguments[2]
+        if let datagram = encode(nonce: nonce, event: event) { send(datagram, to: socket) }
+        guard events.contains(event) || event == infoEvent else { return 0 }
+        if let payload, let settings = settings(from: payload), let datagram = encodeInfo(nonce: nonce, effort: settings.effort, model: settings.model) {
+            send(datagram, to: socket)
+        }
+        guard conversationEvents.contains(event) else { return 0 }
+        // Codex passes its payload as the argument `notify` appends, not on stdin.
+        let conversation = payload.flatMap(conversation(from:)) ?? (arguments.count >= 4 ? codexConversation(from: arguments[3]) : nil)
+        if let conversation, let datagram = encodeConversation(nonce: nonce, conversation: conversation) { send(datagram, to: socket) }
         return 0
     }
 
@@ -104,16 +160,35 @@ public enum AgentHook {
         return (input.effort, input.model)
     }
 
+    /// FR-AR01: only `session_id` is read, and never from a subagent's hook. An invalid ID is dropped whole (FR-AR02).
+    public static func conversation(from payload: [UInt8]) -> String? {
+        guard let input = try? JSONDecoder().decode(HookInput.self, from: Data(payload)), !input.subagent else { return nil }
+        return input.conversation.flatMap { isConversationID($0) ? $0 : nil }
+    }
+
+    /// Codex's `notify` argument: only its `thread-id` member is read, and only from an argument of at most `parseLimit` bytes.
+    public static func codexConversation(from argument: String) -> String? {
+        guard argument.utf8.count <= parseLimit, let input = try? JSONDecoder().decode(CodexNotify.self, from: Data(argument.utf8)) else { return nil }
+        return input.threadID.flatMap { isConversationID($0) ? $0 : nil }
+    }
+
     private struct HookInput: Decodable {
-        var effort: String?, model: String?, subagent = false
+        var effort: String?, model: String?, conversation: String?, subagent = false
         private struct Effort: Decodable { var level: String? }
-        private enum Keys: String, CodingKey { case effort, model, toModel = "to_model", agentID = "agent_id" }
+        private enum Keys: String, CodingKey { case effort, model, toModel = "to_model", agentID = "agent_id", sessionID = "session_id" }
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: Keys.self)
             effort = (try? container.decodeIfPresent(Effort.self, forKey: .effort))??.level
             model = (try? container.decodeIfPresent(String.self, forKey: .toModel)) ?? (try? container.decodeIfPresent(String.self, forKey: .model)) ?? nil
+            conversation = (try? container.decodeIfPresent(String.self, forKey: .sessionID)) ?? nil
             subagent = container.contains(.agentID)
         }
+    }
+
+    private struct CodexNotify: Decodable {
+        var threadID: String?
+        private enum Keys: String, CodingKey { case threadID = "thread-id" }
+        init(from decoder: any Decoder) throws { threadID = (try? decoder.container(keyedBy: Keys.self).decodeIfPresent(String.self, forKey: .threadID)) ?? nil }
     }
 
     @discardableResult
@@ -213,8 +288,10 @@ public final class AgentHookReceiver: @unchecked Sendable {
             guard let (nonce, event) = AgentHook.decode(Array(buffer.prefix(count))) else { continue }
             var now = timespec()
             clock_gettime(CLOCK_MONOTONIC, &now)
-            // Settings ride beside every tool call; their own budget keeps them from crowding out state events.
-            let key = event.hasPrefix(AgentHook.infoEvent + " ") ? nonce + " info" : nonce
+            // Settings and the conversation ride beside every tool call; each has its own budget, so neither crowds out
+            // the state events or the other.
+            let info = event.hasPrefix(AgentHook.infoEvent + " ")
+            let key = !info ? nonce : AgentHook.conversation(inInfoEvent: event) != nil ? nonce + " conversation" : nonce + " info"
             guard limiter.allow(key, now: Double(now.tv_sec) + Double(now.tv_nsec) / 1e9) else { continue }
             handler(nonce, event)
         }

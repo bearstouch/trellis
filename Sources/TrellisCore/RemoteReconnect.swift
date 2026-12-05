@@ -22,6 +22,12 @@ public enum RemoteSSHDiagnosis: Equatable, Sendable {
     public static func classify(exitCode: Int32?, output: String) -> Self {
         let text = output.lowercased()
         let line = output.split(whereSeparator: \.isNewline).last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+        // No shared key exchange (FR-H10: a post-quantum requirement and an older server) won't change on a retry.
+        if text.contains("no matching key exchange method") {
+            return .needsInput(
+                L("The server offers none of the allowed key exchange methods. A host that requires post-quantum key exchange needs OpenSSH 9.0 or later on the server."),
+                .keyExchangeUnsupported)
+        }
         // A person-only reason wins: "Connection closed by host" after a refused key still needs the person.
         if personMarkers.contains(where: text.contains) {
             return .needsInput(line.isEmpty ? L("The host needs your password or a decision about its key.") : line, inputReason(text))
@@ -62,6 +68,9 @@ public enum RemoteLinkReason: String, Sendable, CaseIterable, Codable {
     case hostKeyUnverified
     /// ssh needs the person for something else.
     case needsInput
+    /// The server and ssh share no key exchange method, as when the host requires post-quantum key exchange (FR-H10) and
+    /// the server is older than OpenSSH 9.0.
+    case keyExchangeUnsupported
     /// The helper isn't installed and installing it wasn't allowed or was declined.
     case helperMissing
     /// The host's system or architecture has no helper.

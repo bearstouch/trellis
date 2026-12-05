@@ -194,7 +194,7 @@ final class AgentLaunchFlowTests: XCTestCase {
             asked.append($0); return accept
         }
         model.agentPlacement = .currentTab
-        XCTAssertTrue(model.canLaunchAgentInFocusedTab)
+        XCTAssertTrue(model.canLaunchAgentInFocusedPane)
         XCTAssertEqual(model.effectiveAgentPlacement, .currentTab)
 
         await model.launchAgentFromSidebar("fake", resume: false)
@@ -232,18 +232,34 @@ final class AgentLaunchFlowTests: XCTestCase {
         XCTAssertTrue(text(model, source).contains("/project"), "It starts in the shell's folder")
 
         XCTAssertTrue(model.agentRunning(inTab: tab))
-        XCTAssertFalse(model.canLaunchAgentInFocusedTab, "This Tab isn't offered while the tab runs an agent")
+        XCTAssertFalse(model.canLaunchAgentInFocusedPane, "This Pane isn't offered while the pane runs an agent")
         XCTAssertEqual(model.effectiveAgentPlacement, .tab, "New Tab stands in for it")
         XCTAssertEqual(model.agentPlacement, .currentTab, "The choice itself is kept")
         await model.launchAgent("fake", from: source, placement: .currentTab)
         XCTAssertNotNil(model.errorMessage, "A second agent never replaces the first")
         XCTAssertEqual(model.terminals[source]?.sessionState, .running)
 
+        // Another split of the same tab takes its own agent in place, while the first one keeps running.
+        model.errorMessage = nil
+        let split = await model.splitPane(source, axis: .x, startSession: false)
+        let sibling = try XCTUnwrap(split)
+        _ = await model.selectPane(sibling)
+        XCTAssertTrue(model.canLaunchAgentInFocusedPane, "This Pane is offered in a split beside an agent")
+        XCTAssertEqual(model.effectiveAgentPlacement, .currentTab)
+        await model.launchAgentFromSidebar("fake", resume: false)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.snapshot.tabs[tab]?.root.paneIDs, [source, sibling], "No new tab or split")
+        XCTAssertEqual(model.agentLaunch(paneID: sibling)?.agentID, "fake")
+        try await waitFor { self.text(model, sibling).contains("FAKE-AGENT-UP") }
+        XCTAssertEqual(model.terminals[source]?.sessionState, .running, "The first agent is untouched")
+        await model.closePane(sibling)
+        _ = await model.selectPane(source)
+
         // Once the agent exits, the pane is reused without asking: nothing runs in it.
         model.errorMessage = nil
         model.terminals[source]?.requestTermination(force: true)
         try await waitFor { [.exited, .failed].contains(model.terminals[source]?.sessionState) }
-        XCTAssertTrue(model.canLaunchAgentInFocusedTab)
+        XCTAssertTrue(model.canLaunchAgentInFocusedPane)
         await model.launchAgentFromSidebar("fake", resume: true)
         XCTAssertNil(model.errorMessage)
         XCTAssertEqual(asked.count, 2, "A finished pane is reused without a confirmation")
@@ -269,5 +285,215 @@ final class AgentLaunchFlowTests: XCTestCase {
         XCTAssertEqual(split.id, firstTab, "⌥Return splits the focused pane")
         XCTAssertEqual(split.root.paneIDs.first, source)
         XCTAssertEqual(model.agentLaunch(paneID: split.activePaneID)?.agentID, "fake")
+    }
+}
+
+/// FR-AR05, FR-AR06: each pane resumes its own conversation, and a conversation that can't be opened falls back safely.
+extension AgentLaunchFlowTests {
+    /// Prints its arguments and keeps running; with `--resume missing` it fails at once, as an agent does for a deleted transcript.
+    private func writeConversationAgent() throws -> String {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("trellis-ar-\(UUID().uuidString.prefix(8))").path
+        try """
+        #!/bin/sh
+        printf 'CONV-AGENT-UP %s\\n' "$*"
+        case "$*" in *"--resume missing"*) printf 'No conversation found\\n'; exit 1;; esac
+        exec /bin/sleep 30
+        """.write(toFile: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: path) }
+        return path
+    }
+
+    @MainActor
+    private func conversationModel(withKey: Bool = true) async throws -> (AppWorkspaceModel, UUID, AgentConversationStore) {
+        let (model, source) = try await makeModel()
+        let state = FileManager.default.temporaryDirectory.appendingPathComponent("trellis-ar-state-\(UUID().uuidString.prefix(8))")
+        addTeardownBlock { try? FileManager.default.removeItem(at: state) }
+        let store = AgentConversationStore(stateDirectory: state)
+        model.agentConversationStore = store
+        let agent = AgentDefinition(
+            id: "conv", name: "Conv", executable: try writeConversationAgent(), resumeArguments: ["--continue"], integration: .none, icon: .monogram("C"),
+            resumeConversationArguments: withKey ? ["--resume", "{conversation}"] : nil)
+        model.agentCatalog = AgentCatalogSnapshot(definitions: model.agentCatalog.definitions + [agent])
+        await model.launchAgent("conv", from: source, placement: .split)
+        let pane = try XCTUnwrap(model.presentation.selectedTab?.activePaneID)
+        try await waitFor { self.text(model, pane).contains("CONV-AGENT-UP") }
+        return (model, pane, store)
+    }
+
+    @MainActor
+    private func report(_ model: AppWorkspaceModel, _ pane: UUID, _ conversation: String) throws {
+        let session = try XCTUnwrap(model.terminals[pane]?.sessionID)
+        model.receiveAgentEvent(sessionID: session, event: "start")
+        model.receiveAgentEvent(sessionID: session, event: "info conversation=\(conversation)")
+    }
+
+    @MainActor
+    private func endAgent(_ model: AppWorkspaceModel, _ pane: UUID) async throws {
+        model.terminals[pane]?.requestTermination(force: true)
+        try await waitFor { [.exited, .failed].contains(model.terminals[pane]?.sessionState) }
+    }
+
+    @MainActor
+    func testStoppedPaneWithConversationOffersResumeConversation() async throws {
+        let (model, pane, store) = try await conversationModel()
+        defer { cleanUp(model) }
+        let session = try XCTUnwrap(model.terminals[pane]?.sessionID)
+        model.receiveAgentEvent(sessionID: session, event: "info conversation=early")
+        XCTAssertNil(model.agentConversations[pane], "Like the settings, only after the agent's own hooks spoke")
+        try report(model, pane, "conv-1")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "conv-1")
+        model.receiveAgentEvent(sessionID: session, event: "info conversation=-rf")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "conv-1", "An unsafe ID changes nothing")
+        try report(model, pane, "conv-2")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "conv-2", "The latest report wins (/clear)")
+        try await Task.sleep(for: .milliseconds(100))
+        let stored = await store.entry(paneID: pane)
+        XCTAssertEqual(stored?.conversationID, "conv-2")
+        XCTAssertEqual(stored?.target, .local)
+
+        try await endAgent(model, pane)
+        await model.restartPane(pane, startSession: false)
+        XCTAssertEqual(model.terminals[pane]?.sessionState, .stopped)
+        XCTAssertEqual(model.resumableConversation(paneID: pane), "conv-2", "The stopped pane offers Resume Conversation")
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { self.text(model, pane).contains("CONV-AGENT-UP --resume conv-2") }
+        XCTAssertFalse(text(model, pane).contains("--continue"), "Its own conversation, not the folder's newest")
+    }
+
+    @MainActor
+    func testPaneWithoutConversationOffersResumeLast() async throws {
+        let (model, pane, _) = try await conversationModel()
+        defer { cleanUp(model) }
+        try await endAgent(model, pane)
+        XCTAssertNil(model.resumableConversation(paneID: pane))
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { self.text(model, pane).contains("CONV-AGENT-UP --continue") }
+    }
+
+    @MainActor
+    func testDefinitionWithoutKeyUsesResumeArguments() async throws {
+        let (model, pane, _) = try await conversationModel(withKey: false)
+        defer { cleanUp(model) }
+        try report(model, pane, "conv-1")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "conv-1", "Recorded all the same")
+        try await endAgent(model, pane)
+        XCTAssertNil(model.resumableConversation(paneID: pane), "Resume Last Conversation")
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { self.text(model, pane).contains("CONV-AGENT-UP --continue") }
+    }
+
+    @MainActor
+    func testFastFailedResumeShowsFallbackAndKeepsId() async throws {
+        let (model, pane, _) = try await conversationModel()
+        defer { cleanUp(model) }
+        try report(model, pane, "missing")
+        try await endAgent(model, pane)
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { model.agentResumeFailures.contains(pane) }
+        XCTAssertTrue(text(model, pane).contains("No conversation found"))
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "missing", "Kept until the user chooses")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNotEqual(model.terminals[pane]?.sessionState, .running, "Nothing restarts by itself")
+
+        await model.restartAgent(paneID: pane, resume: true)
+        XCTAssertFalse(model.agentResumeFailures.contains(pane), "Choosing Resume Last Conversation answers it")
+        try await waitFor { self.text(model, pane).contains("CONV-AGENT-UP --continue") }
+    }
+
+    @MainActor
+    func testExit127StillOpensInstaller() async throws {
+        let (model, source) = try await makeModel()
+        defer { cleanUp(model) }
+        let missing = AgentDefinition(
+            id: "gone", name: "Gone", executable: scratch.appendingPathComponent("bin/not-there").path, resumeArguments: ["--continue"],
+            install: ["darwin": AgentInstallRecipe(command: "true")], resumeConversationArguments: ["--resume", "{conversation}"])
+        model.agentCatalog = AgentCatalogSnapshot(definitions: model.agentCatalog.definitions + [missing])
+        await model.launchAgent("gone", from: source, placement: .split)
+        let pane = try XCTUnwrap(model.presentation.selectedTab?.activePaneID)
+        try await waitFor { model.agentInstallOffer != nil }
+        model.agentInstallOffer = nil
+        model.agentConversations[pane] = AgentConversationEntry(paneID: pane, agentID: "gone", machine: .local, conversationID: "c1", reportedAt: Date())
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { model.agentInstallOffer != nil }
+        XCTAssertFalse(model.agentResumeFailures.contains(pane), "A missing agent is offered its installer, not the conversation fallback")
+    }
+
+    @MainActor
+    func testStartNewReplacesIdAfterFirstReport() async throws {
+        let (model, pane, store) = try await conversationModel()
+        defer { cleanUp(model) }
+        try report(model, pane, "missing")
+        try await endAgent(model, pane)
+        await model.resumeAgentConversation(paneID: pane)
+        try await waitFor { model.agentResumeFailures.contains(pane) }
+
+        await model.restartAgent(paneID: pane, resume: false)
+        XCTAssertFalse(model.agentResumeFailures.contains(pane))
+        try await waitFor { self.text(model, pane).components(separatedBy: "CONV-AGENT-UP").count > 3 }
+        XCTAssertEqual(model.terminals[pane]?.sessionState, .running, "Started without resume arguments")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "missing", "Kept until the new conversation reports its own")
+        try report(model, pane, "fresh-1")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "fresh-1")
+        try await Task.sleep(for: .milliseconds(100))
+        await store.flush()
+        let stored = await store.entry(paneID: pane)
+        XCTAssertEqual(stored?.conversationID, "fresh-1")
+    }
+
+    @MainActor
+    func testClosingAnAgentPaneForgetsItsConversation() async throws {
+        let (model, pane, store) = try await conversationModel()
+        defer { cleanUp(model) }
+        try report(model, pane, "conv-1")
+        try await endAgent(model, pane)
+        await model.closePane(pane)
+        XCTAssertNil(model.agentConversations[pane])
+        try await Task.sleep(for: .milliseconds(100))
+        await store.flush()
+        let stored = await store.entry(paneID: pane)
+        XCTAssertNil(stored)
+    }
+
+    /// One datagram may carry the settings and the conversation together; both count.
+    @MainActor
+    func testCombinedInfoAppliesSettingsAndConversation() async throws {
+        let (model, pane, _) = try await conversationModel()
+        defer { cleanUp(model) }
+        let session = try XCTUnwrap(model.terminals[pane]?.sessionID)
+        model.receiveAgentEvent(sessionID: session, event: "start")
+        model.receiveAgentEvent(sessionID: session, event: "info effort=high model=claude-opus-5-5 conversation=both-1")
+        XCTAssertEqual(model.agentConversations[pane]?.conversationID, "both-1")
+        XCTAssertEqual(model.agentStates[pane]?.settings, AgentSettings(model: "claude-opus-5-5", effort: "high"))
+    }
+
+    /// The same conversation reported with every turn refreshes its time at most every ten minutes.
+    @MainActor
+    func testRepeatedReportsRefreshAtMostEveryTenMinutes() async throws {
+        let (model, pane, _) = try await conversationModel()
+        defer { cleanUp(model) }
+        var now = Date(timeIntervalSince1970: 1_900_000_000)
+        model.activityNow = { now }
+        try report(model, pane, "same-1")
+        let first = try XCTUnwrap(model.agentConversations[pane]?.reportedAt)
+        now += 300
+        try report(model, pane, "same-1")
+        XCTAssertEqual(model.agentConversations[pane]?.reportedAt, first, "Nothing new to write")
+        now += 301
+        try report(model, pane, "same-1")
+        XCTAssertEqual(model.agentConversations[pane]?.reportedAt, now)
+    }
+
+    /// Automation reports only the conversation of the agent the pane runs now, on its machine.
+    @MainActor
+    func testAnotherAgentsConversationIsNotReported() async throws {
+        let (model, pane, _) = try await conversationModel()
+        defer { cleanUp(model) }
+        try report(model, pane, "mine-1")
+        XCTAssertEqual(model.reportedConversation(paneID: pane), "mine-1")
+        model.agentConversations[pane] = AgentConversationEntry(paneID: pane, agentID: "fake", machine: .local, conversationID: "other-1", reportedAt: Date())
+        XCTAssertNil(model.reportedConversation(paneID: pane), "Recorded by another agent this pane ran before")
+        model.agentConversations[pane] = AgentConversationEntry(paneID: pane, agentID: "conv", machine: .host(UUID()), conversationID: "remote-1", reportedAt: Date())
+        XCTAssertNil(model.reportedConversation(paneID: pane), "Recorded on another machine")
     }
 }

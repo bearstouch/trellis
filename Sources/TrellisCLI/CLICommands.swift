@@ -7,6 +7,8 @@ struct CommandSpec: Sendable {
     /// Flags taking a value (repeatable when listed in `repeatable`).
     var options: Set<String> = []
     var switches: Set<String> = []
+    /// Switches that may be followed by one of these words (`--resume conversation`); alone they mean true.
+    var switchWords: [String: Set<String>] = [:]
     var repeatable: Set<String> = []
     /// Flags the command can't run without; checked while parsing, so nothing is resolved or sent first.
     var required: Set<String> = []
@@ -25,7 +27,8 @@ enum CLICommands {
     /// The convention flags come from the declaration, so they can't drift from it: `--idempotency-key` and
     /// `--expected-revision` where the method takes them, `--limit` and `--cursor` on paginated lists.
     private static func spec(
-        _ method: String, _ options: Set<String> = [], switches: Set<String> = [], repeatable: Set<String> = [], required: Set<String> = [], positionals: Int = 0
+        _ method: String, _ options: Set<String> = [], switches: Set<String> = [], switchWords: [String: Set<String>] = [:], repeatable: Set<String> = [],
+        required: Set<String> = [], positionals: Int = 0
     ) -> CommandSpec {
         var options = options
         if let declared = MethodCatalogV2.spec(method) {
@@ -34,7 +37,8 @@ enum CLICommands {
             if names.contains("expectedRevision") { options.insert("expected-revision") }
             if declared.paginated { options.formUnion(["limit", "cursor"]) }
         }
-        return CommandSpec(method: method, options: options, switches: switches, repeatable: repeatable, required: required, positionals: positionals)
+        return CommandSpec(
+            method: method, options: options, switches: switches, switchWords: switchWords, repeatable: repeatable, required: required, positionals: positionals)
     }
 
     private static let launch: Set<String> = ["process", "arg", "directory", "ssh", "env"]
@@ -86,8 +90,8 @@ enum CLICommands {
         "host": [
             "list": spec("host.list", ["query", "tags"]),
             "get": spec("host.get", ["host"], required: ["host"]),
-            "create": spec("host.create", ["name", "destination", "user", "port", "identity-file", "tags"], required: ["name", "destination"]),
-            "update": spec("host.update", ["host", "name", "destination", "user", "port", "identity-file", "tags"], required: ["host"]),
+            "create": spec("host.create", ["name", "destination", "user", "port", "identity-file", "tags", "require-post-quantum"], required: ["name", "destination"]),
+            "update": spec("host.update", ["host", "name", "destination", "user", "port", "identity-file", "tags", "require-post-quantum"], required: ["host"]),
             "delete": spec("host.delete", ["host"], required: ["host"]),
             "connect": spec("host.connect", ["host", "space", "split", "axis", "name"], switches: ["new-space"], required: ["host"])
         ],
@@ -95,8 +99,9 @@ enum CLICommands {
             "list": spec("agent.list", ["machine"]),
             "get": spec("agent.get", ["agent"], required: ["agent"]),
             "runs": spec("agent.runs", ["space", "state"]),
-            "start": spec("agent.start", agentPlacement.union(["agent", "directory"]), switches: ["resume"], required: ["agent"]),
-            "restart": spec("agent.restart", ["session"], switches: ["resume"], required: ["session"]),
+            "start": spec(
+                "agent.start", agentPlacement.union(["agent", "directory"]), switches: ["resume"], switchWords: ["resume": ["conversation"]], required: ["agent"]),
+            "restart": spec("agent.restart", ["session"], switches: ["resume"], switchWords: ["resume": ["conversation"]], required: ["session"]),
             "respond": spec("agent.respond", ["session", "action", "text", "expected-state", "expected-state-since"], required: ["session", "action"]),
             "install": spec("agent.install", agentPlacement.union(["agent"]), required: ["agent"])
         ],
@@ -264,6 +269,11 @@ enum CLIArguments {
             guard base == name else { throw .usage("Write --\(base) VALUE; the --option=value form is not supported.") }
             if spec.switches.contains(name) || CLICommands.globalSwitches.contains(name) {
                 command.switches.insert(name)
+                // FR-AR10: `--resume conversation`; a word it doesn't take is left for the bare-argument check.
+                if index < arguments.count, spec.switchWords[name]?.contains(arguments[index]) == true {
+                    command.options[name] = [arguments[index]]
+                    index += 1
+                }
             } else if spec.options.contains(name) || CLICommands.globalOptions.contains(name) {
                 guard index < arguments.count else { throw .usage("--\(name) needs a value.") }
                 if command.options[name] != nil, !spec.repeatable.contains(name) { throw .usage("--\(name) may be given only once.") }

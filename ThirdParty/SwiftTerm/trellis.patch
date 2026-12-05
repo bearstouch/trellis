@@ -1215,18 +1215,21 @@
          case .ansi256(let c):
 --- a/Sources/SwiftTerm/EscapeSequenceParser.swift
 +++ b/Sources/SwiftTerm/EscapeSequenceParser.swift
-@@ -330,6 +330,10 @@ public class EscapeSequenceParser {
+@@ -329,6 +329,13 @@ public class EscapeSequenceParser {
+     /// }
      /// ```
      public var oscHandlers: [Int:OscHandler] = [:]
- 
++    /// The byte that ended the OSC being dispatched: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`, so a handler can
++    /// reply with the terminator the program used.
++    public private(set) var oscTerminator: UInt8 = ControlCodes.BEL
++
 +    /// OSC, APC and DCS payloads longer than this are dropped whole instead of
 +    /// growing parser or handler state without bound.
 +    public var maxStringPayloadBytes = 8 * 1024 * 1024
-+
+ 
      var activeDcsHandler: DcsHandler? = nil
      var errorHandler: (ParsingState) -> ParsingState = { (state : ParsingState) -> ParsingState in return state; }
- 
-@@ -346,6 +350,8 @@ public class EscapeSequenceParser {
+@@ -346,6 +353,8 @@ public class EscapeSequenceParser {
      var _parsTxt: [UInt8]
      var _collect: cstring
      var _parameterLimitExceeded: Bool
@@ -1235,7 +1238,7 @@
      var printHandler: PrintHandler = { (slice : ArraySlice<UInt8>) -> () in }
      var printStateReset: () -> () = {  }
      
-@@ -368,6 +374,7 @@ public class EscapeSequenceParser {
+@@ -368,6 +377,7 @@ public class EscapeSequenceParser {
          _parsTxt = []
          _collect = []
          _parameterLimitExceeded = false
@@ -1243,7 +1246,7 @@
      }
  
      @inline(__always)
-@@ -646,6 +653,8 @@ public class EscapeSequenceParser {
+@@ -646,6 +656,8 @@ public class EscapeSequenceParser {
          _parsTxt = []
          _collect = []
          _parameterLimitExceeded = false
@@ -1252,7 +1255,7 @@
          activeDcsHandler = nil
          printStateReset()
      }
-@@ -690,8 +699,23 @@ public class EscapeSequenceParser {
+@@ -690,8 +702,23 @@ public class EscapeSequenceParser {
          var pars = self._pars
          var parsTxt = self._parsTxt
          var parameterLimitExceeded = self._parameterLimitExceeded
@@ -1276,7 +1279,7 @@
          
          //dump (data)
              
-@@ -745,7 +769,7 @@ public class EscapeSequenceParser {
+@@ -745,7 +772,7 @@ public class EscapeSequenceParser {
                      printHandler (data [print..<i])
                      print = -1
                  } else if ~dcs != 0 {
@@ -1285,7 +1288,7 @@
                      dcs = -1
                  }
              case .error:
-@@ -820,21 +844,23 @@ public class EscapeSequenceParser {
+@@ -820,21 +847,23 @@ public class EscapeSequenceParser {
                  parsTxt = []
                  collect = []
                  parameterLimitExceeded = false
@@ -1312,7 +1315,7 @@
                          dcsHandler = nil
                      }
                  }
-@@ -847,6 +873,7 @@ public class EscapeSequenceParser {
+@@ -847,6 +876,7 @@ public class EscapeSequenceParser {
                  parsTxt = []
                  collect = []
                  parameterLimitExceeded = false
@@ -1320,7 +1323,7 @@
                  dcs = -1
                  printStateReset()
              case .oscStart:
-@@ -860,6 +887,7 @@ public class EscapeSequenceParser {
+@@ -860,6 +890,7 @@ public class EscapeSequenceParser {
                  } else {
                      osc = []
                  }
@@ -1328,7 +1331,7 @@
              case .oscPut:
                  var j = i
                  while j < end {
-@@ -867,7 +895,9 @@ public class EscapeSequenceParser {
+@@ -867,7 +898,9 @@ public class EscapeSequenceParser {
                      if c == ControlCodes.BEL || c == ControlCodes.CAN || c == ControlCodes.ESC {
                          break
                      } else if c >= 0x20 {
@@ -1339,7 +1342,7 @@
                              apc.append (c)
                          } else {
                              osc.append (c)
-@@ -878,13 +908,13 @@ public class EscapeSequenceParser {
+@@ -878,13 +911,13 @@ public class EscapeSequenceParser {
                  i = j - 1
              case .oscEnd:
                  if currentState == .apcString {
@@ -1355,7 +1358,15 @@
                          let oscCode: Int?
                          var content: ArraySlice<UInt8>
                          let semiColonAscii = 59 // ';'
-@@ -910,6 +940,7 @@ public class EscapeSequenceParser {
+@@ -897,6 +930,7 @@ public class EscapeSequenceParser {
+                             content = []
+                         }
+                         if let oscCode {
++                            oscTerminator = code
+                             dispatchOsc(code: oscCode, data: content)
+                         }
+                     }
+@@ -910,6 +944,7 @@ public class EscapeSequenceParser {
                  parsTxt = []
                  collect = []
                  parameterLimitExceeded = false
@@ -1363,7 +1374,7 @@
                  dcs = -1
                  printStateReset()
              }
-@@ -920,7 +951,7 @@ public class EscapeSequenceParser {
+@@ -920,7 +955,7 @@ public class EscapeSequenceParser {
          if currentState == .ground && (~print != 0) {
              printHandler (data [print..<end])
          } else if currentState == .dcsPassthrough && (~dcs != 0) && dcsHandler != nil {
@@ -1372,7 +1383,7 @@
          }
          // save non pushable buffers
          _osc = osc
-@@ -929,6 +960,8 @@ public class EscapeSequenceParser {
+@@ -929,6 +964,8 @@ public class EscapeSequenceParser {
          _pars = pars
          _parsTxt = parsTxt
          _parameterLimitExceeded = parameterLimitExceeded
@@ -1685,10 +1696,25 @@
          }
          
          func unhook ()
-@@ -1180,6 +1228,13 @@ open class Terminal {
+@@ -1180,6 +1228,28 @@ open class Terminal {
      {
          parser.oscHandlers [code] = handler
      }
++
++    /// The byte that ended the OSC a registered handler is running for: `BEL` (0x07), or `ESC` (0x1b) for `ESC \`.
++    public var oscTerminator: UInt8 { parser.oscTerminator }
++
++    /// Whether the parser is inside an OSC, DCS, APC, SOS or PM string, waiting for its terminator: an embedder that
++    /// replays output can tell that the next bytes finish a replayed sequence.
++    public var isInsideControlString: Bool {
++        switch parser.currentState {
++        case .oscString, .apcString, .sosPmApcString, .dcsEntry, .dcsParam, .dcsIntermediate, .dcsIgnore, .dcsPassthrough: return true
++        default: return false
++        }
++    }
++
++    /// Called after a full reset (RIS, `ESC c`), so an embedder can drop state the program set; DECSTR doesn't call it.
++    public var onFullReset: (() -> Void)?
 +
 +    /// Runs the built-in OSC 133 semantic-prompt handling, so an embedder that
 +    /// registers its own 133 handler can observe marks without losing prompt state.
@@ -1699,7 +1725,7 @@
      
      func cmdSet8BitControls ()
      {
-@@ -1601,6 +1656,15 @@ open class Terminal {
+@@ -1601,6 +1671,15 @@ open class Terminal {
          return character (for: charData.code)
      }
  
@@ -1715,7 +1741,7 @@
      public func makeCharData (attribute: Attribute, code: Int32, size: Int8 = 1) -> CharData
      {
          return CharData (attribute: attribute, code: code, size: size)
-@@ -2737,7 +2801,9 @@ open class Terminal {
+@@ -2737,7 +2816,9 @@ open class Terminal {
          return true
      }
  
@@ -1726,7 +1752,7 @@
          guard let text = String(bytes: data, encoding: .ascii) else {
              return nil
          }
-@@ -3696,7 +3762,7 @@ open class Terminal {
+@@ -3696,7 +3777,7 @@ open class Terminal {
              
              for row in buffer.scrollTop...buffer.scrollBottom {
                  let line = buffer.lines [row+buffer.yBase]
@@ -1735,7 +1761,7 @@
                  line.isWrapped = false
              }
              return
-@@ -4821,6 +4887,7 @@ open class Terminal {
+@@ -4821,6 +4902,7 @@ open class Terminal {
          var bg = curAttr.bg
          var underlineStyle = curAttr.underlineStyle
          var underlineColor = curAttr.underlineColor
@@ -1743,7 +1769,7 @@
          let def = CharData.defaultAttr
  
          var i = 0
-@@ -4997,6 +5064,7 @@ open class Terminal {
+@@ -4997,6 +5079,7 @@ open class Terminal {
                  bg = def.bg
                  underlineStyle = def.underlineStyle
                  underlineColor = def.underlineColor
@@ -1751,7 +1777,7 @@
              case 1:
                  // bold text
                  style = [style, .bold]
-@@ -5016,8 +5084,8 @@ open class Terminal {
+@@ -5016,8 +5099,8 @@ open class Terminal {
                      style = [style, .underline]
                      underlineStyle = .single
                  }
@@ -1762,7 +1788,7 @@
                  style = [style, .blink]
              case 7:
                  // inverse and positive
-@@ -5099,6 +5167,12 @@ open class Terminal {
+@@ -5099,6 +5182,12 @@ open class Terminal {
              case 59:
                  // reset underline color
                  underlineColor = nil
@@ -1775,7 +1801,7 @@
                  
              default:
                  print ("Unknown SGR attribute: \(p) \(pars)")
-@@ -5109,7 +5183,8 @@ open class Terminal {
+@@ -5109,7 +5198,8 @@ open class Terminal {
                              bg: bg,
                              style: style,
                              underlineStyle: underlineStyle,
@@ -1785,7 +1811,7 @@
      }
  
      //
-@@ -6440,7 +6515,7 @@ open class Terminal {
+@@ -6440,7 +6530,7 @@ open class Terminal {
          for y in buffer.scrollTop...buffer.scrollBottom {
              let line = buffer.lines [buffer.yBase + y]
              if back {
@@ -1794,7 +1820,15 @@
              } else {
                  line.deleteCells(pos: at, n: 1, rightMargin: marginMode ? buffer.marginRight : cols-1, fillData: buffer.getNullCell(attribute: eraseAttr()))
              }
-@@ -7204,6 +7279,13 @@ open class Terminal {
+@@ -6696,6 +6786,7 @@ open class Terminal {
+     {
+             parser.reset ()
+             resetToInitialState ()
++            onFullReset?()
+     }
+             
+     //
+@@ -7204,6 +7295,13 @@ open class Terminal {
          return linkMatch(at: location, mode: mode)?.text
      }
  
@@ -2132,6 +2166,15 @@
          drawTerminalContents (dirtyRect: dirtyRect, context: currentContext, bufferOffset: terminal.displayBuffer.yDisp)
      }
      
+@@ -1480,7 +1647,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+     // We monitor the flags changed to enable URL previews on mouse-hover like iTerm
+     // when the Command key is pressed.
+     
+-    public override func flagsChanged(with event: NSEvent) {
++    open override func flagsChanged(with event: NSEvent) {
+         if event.modifierFlags.contains(.command){
+             commandActive = true
+             startTracking()
 @@ -1524,7 +1691,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
          super.flagsChanged(with: event)
      }
@@ -2141,6 +2184,24 @@
          turnOffUrlPreview()
          if linkHighlightMode == .hover || linkHighlightMode == .hoverWithModifier {
              let oldRange = linkHighlightRange
+@@ -1564,7 +1731,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+     // doCommand/noop: - but more research needs to take place to figure out the priority
+     // of those keys.
+     //
+-    public override func keyDown(with event: NSEvent) {
++    open override func keyDown(with event: NSEvent) {
+         selection.active = false
+         let eventFlags = event.modifierFlags
+ 
+@@ -1733,7 +1900,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
+         interpretKeyEvents([event])
+     }
+ 
+-    public override func keyUp(with event: NSEvent) {
++    open override func keyUp(with event: NSEvent) {
+         let flags = terminal.keyboardEnhancementFlags
+         if flags.contains(.reportEvents) {
+             let hasAltOrCtrl = event.modifierFlags.contains(.control) || (optionAsMetaKey && event.modifierFlags.contains(.option))
 @@ -2903,7 +3070,11 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations,
              }
          case 2:

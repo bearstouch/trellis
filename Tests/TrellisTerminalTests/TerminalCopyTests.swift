@@ -29,6 +29,21 @@ final class TerminalCopyTests: XCTestCase {
     }
 
     @MainActor
+    func testCopyModeYankStripsEscapeSequences() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        defer { native.adapter.detach() }
+        let surface = try XCTUnwrap(native.view as? AccessibleTerminalView)
+        var writes: [String] = []
+        surface.writeClipboard = { writes.append($0) }
+        native.adapter.receive(Data("\u{1b}[1;32mgreen \u{1b}]8;;https://example.com\u{07}link\u{1b}]8;;\u{07}\u{1b}[0m 漢字\r\n".utf8))
+        native.enterCopyMode()
+        for key in "gvY" { surface.copyMode.handle(.character(key)) }
+        XCTAssertEqual(writes, ["green link 漢字"])
+        XCTAssertFalse(writes[0].contains("\u{1b}"))
+    }
+
+    @MainActor
     func testCmdCWithoutSelectionDoesNotInterrupt() throws {
         _ = NSApplication.shared
         let native = NativeTerminal()

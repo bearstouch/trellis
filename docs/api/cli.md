@@ -84,13 +84,13 @@ Lookups follow `nextCursor` to the end. A name that matches several resources ex
 | `agent list` | `agent.list` | `[--machine local\|HOST]` |
 | `agent get` | `agent.get` | `--agent` |
 | `agent runs` | `agent.runs` | `[--space] [--state ready\|working\|needsInput\|done\|error]` |
-| `agent start` | `agent.start` | `--agent`, one placement, `[--directory DIR] [--resume]` |
+| `agent start` | `agent.start` | `--agent`, one placement, `[--directory DIR] [--resume [conversation]]` |
 | `agent install` | `agent.install` | `--agent`, one placement |
-| `agent restart` | `agent.restart` | `--session [--resume]` |
+| `agent restart` | `agent.restart` | `--session [--resume [conversation]]`: alone, the last conversation; `--resume conversation`, the pane's own (FR-AR10) |
 | `agent respond` | `agent.respond` | `--session --action approve\|reject\|reply [--text T] [--expected-state S] [--expected-state-since T]` |
 | `host list` | `host.list` | `[--query TEXT] [--tags a,b]` |
 | `host get` / `delete` | `host.get` / `delete` | `--host` |
-| `host create` | `host.create` | `--name --destination [--user] [--port] [--identity-file] [--tags]` |
+| `host create` | `host.create` | `--name --destination [--user] [--port] [--identity-file] [--tags] [--require-post-quantum true\|false]` |
 | `host update` | `host.update` | `--host` plus any of the create fields |
 | `host connect` | `host.connect` | `--host`, and one of `--space SPACE` (a new tab), `--split PANE [--axis x\|y]`, `--new-space [--name NAME]` |
 | `remote open` | `remote.open` | `--host [--name NAME] [--start]` |

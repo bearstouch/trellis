@@ -53,7 +53,7 @@ Where something runs. Used by spaces, panes and agent availability.
   "role": "project", "projectKey": "t2",
   "title": "claude · lotus", "customTitle": false, "color": "blue",
   "activePaneId": "…", "paneIds": ["…"], "maximizedPaneId": "…",
-  "status": {"busy": true, "progress": {"state": "normal", "percent": 40}, "needsInput": "attention", "agent": "needsInput", "linkDown": false},
+  "status": {"busy": true, "progress": {"state": "normal", "percent": 40}, "needsInput": "attention", "agent": "needsInput", "program": "blocked", "linkDown": false},
   "layout": {"type": "split", "id": "…", "axis": "x", "ratio": 0.5, "children": [{"type": "pane", "id": "…"}, {"type": "pane", "id": "…"}]}
 }
 ```
@@ -62,7 +62,7 @@ Where something runs. Used by spaces, panes and agent availability.
 | --- | --- |
 | `role` | `standard` in a space without a project; in a project space, `project` (defined by the project, has `projectKey`) or `temporary` (FR-W08). |
 | `title`, `customTitle` | `title` is what the tab shows. `customTitle: false` means it is automatic (program, `<agent> · <folder>` or folder, FR-SI05, FR-AG15); renaming sets it true, and `tab.update {title: null}` returns to automatic. Automatic titles come from programs and are untrusted. |
-| `status` | The tab's live aggregate, as drawn in the tab bar: `busy` (FR-T05), `progress` (FR-T09), `needsInput` `password`/`attention` (FR-T06), `agent` badge state (FR-AG10), `linkDown` (FR-RW07). Omitted members are false or none. |
+| `status` | The tab's live aggregate, as drawn in the tab bar: `busy` (FR-T05), `progress` (FR-T09), `needsInput` `password`/`attention` (FR-T06), `agent` badge state (FR-AG10), `program`: the most urgent program status the tab shows, `blocked`, `error`, `working` or `done` (FR-PS05), `linkDown` (FR-RW07). A program's `working` percentage is part of `progress` (FR-PS06). Omitted members are false or none. |
 | `layout` | Only in `tab.get` and `tab.create`/`pane.split` results, or with `include: ["layout"]` on `tab.list`. |
 
 ## Pane
@@ -76,7 +76,7 @@ Panes are first-class in v2.
   "sessionId": "…", "focused": true, "maximized": false,
   "folder": "/srv/app",
   "shell": {"integration": "authenticated", "commandRunning": true, "commandStartedAt": "…", "lastExitCode": 0, "lastDurationMs": 5230},
-  "attention": {"needsInput": "password", "progress": {"state": "indeterminate"}},
+  "attention": {"needsInput": "password", "progress": {"state": "indeterminate"}, "programStatus": {"state": "blocked", "kind": "permission", "app": "deploy", "recordId": "release", "title": "Deploy prod"}},
   "agent": {"agentId": "trellis-claude-code", "state": "working"},
   "task": {"taskId": "file:build", "phase": "running"}
 }
@@ -89,8 +89,8 @@ Panes are first-class in v2.
 | `machine` | From the session's launch: `local`, `ssh` (an SSH pane) or `remote`. |
 | `folder` **(session.execute)** | The current directory from shell integration, else the launch directory. |
 | `shell` | Shell-integration state (FR-SI01–SI09). `integration` is `authenticated`, `remote` (marks from a remote shell, display-only) or `none`. Command text is never exposed. |
-| `attention` | `needsInput` (`password`, or `attention`: the program rang the bell or posted a notification while the pane wasn't in view, FR-T06), `progress` (OSC 9;4, cleared after 15 s). |
-| `agent` | Present while the pane runs an agent: a summary of its [agent run](#agent-run). |
+| `attention` | `needsInput` (`password`, or `attention`: the program rang the bell or posted a notification while the pane wasn't in view, FR-T06), `progress` (OSC 9;4, cleared after 15 s). `programStatus` (OSC 7501, FR-PS10): the pane's most urgent record, `state` (`idle`, `working`, `done`, `blocked`, `error`), `kind?` (`permission`, `question`, `auth`), `progress?` (0–100), `app?` (the record's or inherited), `recordId?` (omitted for the root record); and the program's own `title?` and `msg?`, only with session.output.read. Omitted in an agent pane whose hooks have spoken, as on the tab (FR-PS06). |
+| `agent` | Present while the pane runs an agent: a summary of its [agent run](#agent-run) (`agentId`, `state`, and with session.execute `conversationId` when one is recorded, FR-AR10). |
 | `task` | Present while a [task run](#task-run) is active or just finished in this pane: `taskId` and `phase`. |
 
 ## Session
@@ -158,13 +158,14 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | `since` | When the run entered its current state. |
 | `unseen` | A `done` the user hasn't looked at (the tab's Done badge, FR-AG10). |
 | `settings` | Model ID and reasoning effort as the agent reported them (FR-AG19), as in `agent.settings` events; omitted until reported. Untrusted text. |
+| `conversationId` **(session.execute)** | The conversation the pane's agent last reported ([Resuming agent conversations](../features/agent-resume.md), FR-AR10), which `resume: "conversation"` continues; omitted until reported, for typed agents, and for grants without session.execute. |
 
 ## Host
 
 ```json
 {
   "id": "…", "name": "build-box", "destination": "build", "user": "ci", "port": 22, "identityFile": "~/.ssh/id_ed25519",
-  "tags": ["work"], "revision": 5, "connectionRevision": 2,
+  "tags": ["work"], "requirePostQuantum": true, "revision": 5, "connectionRevision": 2,
   "password": {"saved": true, "requiresUserPresence": true},
   "remote": {"helper": "current", "checkedAt": "…", "autoInstall": true, "link": {"state": "connected"}}
 }
@@ -173,6 +174,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | Field | Notes |
 | --- | --- |
 | `password` | Whether a password is saved for askpass (FR-H09). The password never leaves the Keychain. |
+| `requirePostQuantum` | Every ssh for this host is limited to the hybrid post-quantum key exchanges (FR-H10). |
 | `remote` | Present once the host has been used as a remote workspace (a helper check or a link); `remote.*` results always carry it. `helper`: `current`, `outdated`, `missing`, `unsupported`, or `unknown` before any check; `checkedAt` is when it was last probed (it is never inferred, FR-RW17). `link` (omitted until this app run connected or tried to): `state` is `connecting`, `connected`, `reconnecting` (with `attempt`, `nextAttemptAt`), `offline`, `needsInput` (with `reason`), `disconnected` (with `reason`). The link isn't a session state: sessions stay `running` while it is down (FR-RW). |
 
 ### Remote link reasons
@@ -191,6 +193,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | `hostKeyChanged` | `needsInput` | The host's key differs from known_hosts | no |
 | `hostKeyUnverified` | `needsInput` | The host's key isn't known or couldn't be verified | no |
 | `needsInput` | `needsInput` | ssh needs the person for something else | no |
+| `keyExchangeUnsupported` | `needsInput` | The server offers none of ssh's allowed key exchanges, such as an OpenSSH older than 9.0 for a host that requires post-quantum key exchange (FR-H10) | no |
 | `helperMissing` | `disconnected` | No helper on the host, and installing it wasn't allowed (the helperInstall rule) or was declined | no |
 | `helperUnsupported` | `disconnected` | No helper exists for the host's system or architecture | no |
 | `helperUnavailable` | `disconnected` | This build doesn't include the helper for that platform | no |

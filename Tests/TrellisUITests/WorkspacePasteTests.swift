@@ -83,6 +83,55 @@ final class WorkspacePasteTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
     }
 
+    /// FR-CM02, FR-CM03: paste is refused while the focused pane is in copy mode, and focusing another pane ends the mode.
+    @MainActor
+    func testPasteRefusedWhileFocusedPaneInCopyMode() async throws {
+        _ = NSApplication.shared
+        let store = try WorkspaceStore()
+        let model = AppWorkspaceModel(store: store)
+        model.confirmCloseSessions = { _ in true }
+        model.confirmForceSessions = { _ in true }
+        await model.createSpace(startSession: false)
+        let first = try XCTUnwrap(model.presentation.activePane?.id)
+        await model.splitPane(first, axis: .x, startSession: false)
+        let second = try XCTUnwrap(model.presentation.activePane?.id)
+        _ = try await store.execute(
+            .configureStoppedSession(paneID: first, launch: .process(executable: "/bin/zsh", arguments: ["-f", "-c", "stty -echo; printf 'READY\\n'; exec /bin/cat"], directory: "/tmp")))
+        await model.refresh()
+        await model.start(paneID: first)
+        defer {
+            model.terminals.values.forEach {
+                $0.requestTermination(force: true); $0.adapter.detach()
+            }
+        }
+        let terminal = try XCTUnwrap(model.terminals[first])
+        let deadline = Date().addingTimeInterval(5)
+        while !(try terminal.adapter.read(.retainedText)).contains("READY"), Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        _ = await model.selectPane(first)
+        terminal.enterCopyMode()
+        model.requestPaste(.text("NEVER_PASTED\n"), paneID: first)
+        XCTAssertNil(model.pendingPaste)
+        XCTAssertTrue(terminal.copyModeActive)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(try terminal.adapter.read(.retainedText).contains("NEVER_PASTED"))
+        // Leaving copy mode makes paste work again.
+        terminal.exitCopyMode()
+        model.requestPaste(.text("PASTED\n"), paneID: first)
+        XCTAssertNotNil(model.pendingPaste)
+        model.cancelPaste()
+        // Another pane taking focus ends the mode.
+        terminal.enterCopyMode()
+        _ = await model.selectPane(second)
+        XCTAssertFalse(terminal.copyModeActive)
+        // So does locking, for a pane that keeps focus.
+        _ = await model.selectPane(first)
+        terminal.enterCopyMode()
+        model.lockGate = TestLockGate()
+        model.lockAvailable = { true }
+        XCTAssertTrue(model.lockWorkspace())
+        XCTAssertFalse(terminal.copyModeActive)
+    }
+
     /// FR-C08. The view hands a drop to `onPasteRequested` once it is first responder; that step is tested with the view.
     @MainActor
     func testDropGoesToThePaneUnderItAndReviewsAnUnknownShell() async throws {
@@ -141,4 +190,8 @@ final class WorkspacePasteTests: XCTestCase {
         model.cancelPaste()
         XCTAssertNil(model.errorMessage)
     }
+}
+
+private struct TestLockGate: UserPresenceGate {
+    func authorize(reason: String) async -> Bool { false }
 }

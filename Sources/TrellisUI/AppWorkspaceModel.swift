@@ -374,7 +374,7 @@ public final class AppWorkspaceModel: ObservableObject {
             live: terminals.reduce(into: [:]) { live, entry in
                 live[entry.key] = WorkspaceAccessibility.LiveSession(
                     state: entry.value.sessionState, exitCode: entry.value.exitCode, failedCommandExit: failedCommandExit(paneID: entry.key),
-                    inputWait: inputWaits[entry.key], progress: progress[entry.key])
+                    inputWait: inputWaits[entry.key], progress: progress[entry.key], programStatus: displayedProgramStatus(paneID: entry.key))
             },
             spacesWithOutput: Set(activity.filter(\.value.hasOutput).keys), spacesWithExit: Set(activity.filter(\.value.hasExit).keys),
             spacesNeedingInput: spacesNeedingInput, titles: automaticTitles)
@@ -415,6 +415,16 @@ public final class AppWorkspaceModel: ObservableObject {
     /// Percentage-only updates are published at most this often per pane (FR-T09): each one redraws the window's chrome.
     static let progressRedrawInterval: TimeInterval = 0.25
     private var busySettleTasks: [UUID: Task<Void, Never>] = [:]
+    /// FR-PS: each pane's OSC 7501 records, and the shown status the window draws from them; runtime only, never persisted.
+    var programRecords: [UUID: PaneProgramStatus] = [:]
+    @Published public internal(set) var programStatus: [UUID: ProgramStatusShown] = [:] {
+        didSet { if onLiveEvents != nil, programStatus != oldValue { liveProgramStatusChanged(from: oldValue) } }
+    }
+    /// Panes whose Done or Error hasn't been seen yet (FR-PS05).
+    @Published public internal(set) var programStatusUnseen: Set<UUID> = []
+    var programStatusPublishedAt: [UUID: Date] = [:]
+    var pendingProgramStatus: Set<UUID> = []
+    var programStatusFlushTask: Task<Void, Never>?
     /// Posts desktop notifications (FR-T08); nil (tests, `swift run`) posts nothing.
     public var desktopNotifier: DesktopNotifier?
     /// Whether the user is looking at the workspace window; the app narrows this to its key window.
@@ -463,6 +473,29 @@ public final class AppWorkspaceModel: ObservableObject {
     var agentPathCheckedAt: Date?
     /// Sessions whose launch ran the agent's installer first.
     var agentInstalling: Set<UUID> = []
+    /// FR-AR07: injected at launch; nil remembers no conversations, and every pane offers Resume Last Conversation.
+    public var agentConversationStore: AgentConversationStore?
+    /// FR-AR05: each agent pane's recorded conversation, a copy of the store's because pane views read it synchronously.
+    @Published public internal(set) var agentConversations: [UUID: AgentConversationEntry] = [:] {
+        didSet { if onLiveEvents != nil, agentConversations != oldValue { liveConversationsChanged(from: oldValue) } }
+    }
+    /// FR-AR06: panes whose conversation couldn't be resumed; they offer Resume Last Conversation and Start New.
+    @Published public internal(set) var agentResumeFailures: Set<UUID> = []
+    /// FR-AR06: a conversation resume in flight, until its first hook event or its exit.
+    var conversationResumes: [UUID: ConversationResume] = [:]
+    /// FR-AR09: restored agent panes waiting to resume their conversation, in sidebar order, and those starting now.
+    var autoResumeQueue: [UUID] = []
+    var autoResumeStarting: Set<UUID> = []
+    /// The last of the ordered `agent-conversations.json` writes, and which one it is (`writeAgentConversations`).
+    var conversationWrites: Task<Void, Never>?
+    var conversationWriteGeneration: UInt64 = 0
+    /// FR-AR09: hosts whose kept sessions the restored panes have had their chance to adopt; before that a stopped remote
+    /// pane isn't known to have lost its agent.
+    var remoteSessionsReconciled: Set<UUID> = []
+    /// FR-AR09: sessions the local broker still runs that no pane holds, and whether a broker that couldn't be listed
+    /// (incompatible, busy) may hold some. A stopped pane's agent may be among them, so it isn't resumed beside it.
+    var brokerUnclaimedSessions: Set<UUID> = []
+    var brokerSessionsUnknown = false
     /// FR-AG22: each opted-in agent's subscription usage, by agent ID; runtime only, never persisted.
     @Published public internal(set) var agentUsage: [String: AgentUsageStatus] = [:]
     public var agentUsageClient = AgentUsageClient.live
@@ -769,7 +802,13 @@ public final class AppWorkspaceModel: ObservableObject {
         }
     }
     /// Each remote workspace host's link, for the sidebar and pane headers (FR-RW07, FR-RW16).
-    @Published public internal(set) var remoteLinks: [UUID: RemoteLinkDisplay] = [:] { didSet { if onLiveEvents != nil, remoteLinks != oldValue { liveRemoteLinksChanged(from: oldValue) } } }
+    @Published public internal(set) var remoteLinks: [UUID: RemoteLinkDisplay] = [:] {
+        didSet {
+            if onLiveEvents != nil, remoteLinks != oldValue { liveRemoteLinksChanged(from: oldValue) }
+            // FR-AR09: a remote agent pane waiting to resume goes once its link is up; nothing here opens one.
+            if !autoResumeQueue.isEmpty, remoteLinks != oldValue { drainAgentAutoResume() }
+        }
+    }
     /// Remote sessions closed while their host was unreachable, hung up once it is reachable again.
     var pendingRemoteHangups: [UUID: Set<UUID>] = [:]
     /// How long a host's broker may take to answer after a reconnect: each re-attach's share (FR-RW08) and the session list.
@@ -883,6 +922,7 @@ public final class AppWorkspaceModel: ObservableObject {
             // A kept session's broker replay replaces its saved text, so adopt first.
             let replayed = await reattachBrokerSessions()
             await restoreScrollbackText(skipping: replayed)
+            await loadAgentConversations()
             // Remote hosts can be slow or need a password; their panes re-attach as each answers (FR-RW09).
             Task { await reattachRemoteSessions() }
             return true
@@ -942,6 +982,12 @@ public final class AppWorkspaceModel: ObservableObject {
         do {
             if useBackup, let backup = recoveryBackup { try await applyRestored(backup) }
             recoveryMessage = nil; recoveryBackup = nil; backupAvailable = false
+            // The recovered workspace's panes get their conversations back, as at launch (FR-AR07, FR-AR09).
+            // Launch found no pane for the sessions the broker kept; the recovered panes adopt theirs before any resumes.
+            if useBackup {
+                _ = await reattachBrokerSessions(askAboutOrphans: false)
+                await loadAgentConversations()
+            }
         } catch { errorMessage = L("The backup could not be restored.") }
         isRestoring = false
         if !persistenceReadOnly, recoveryMessage == nil { _ = await flushWorkspaceSave() }
@@ -1053,6 +1099,7 @@ public final class AppWorkspaceModel: ObservableObject {
         if restoreScrollback, !removed.isEmpty, let scrollbackStore { Task { await scrollbackStore.delete(sessionIDs: removed) } }
         onWorkspaceTransition?(previous, next)
         if let pendingPaste, pendingPaste.target != currentPasteTarget { cancelPaste() }
+        leaveCopyModeAfterLayoutChange(previous: previous, next: next)
         maximizedPanes = maximizedPanes.filter { tabID, paneID in next.tabs[tabID]?.root.paneIDs.contains(paneID) == true }
         canvasSizes = canvasSizes.filter { next.tabs[$0.key] != nil }
         if shellStates.keys.contains(where: { next.panes[$0] == nil }) { shellStates = shellStates.filter { next.panes[$0.key] != nil } }
@@ -1060,9 +1107,11 @@ public final class AppWorkspaceModel: ObservableObject {
         notificationLimiter.retain(Set(next.panes.keys))
         if inputWaits.keys.contains(where: { next.panes[$0] == nil }) { inputWaits = inputWaits.filter { next.panes[$0.key] != nil } }
         for id in progressTrackers.keys where next.panes[id] == nil { clearProgress(paneID: id) }
+        for id in programRecords.keys where next.panes[id] == nil { clearProgramStatus(paneID: id) }
         // Looking at the pane answers a bell; a password prompt stays until echo returns.
         if let viewed = presentation.activePane?.id, inputWaits[viewed] == .attention { inputWaits.removeValue(forKey: viewed) }
         if agentStates.keys.contains(where: { next.panes[$0] == nil }) { agentStates = agentStates.filter { next.panes[$0.key] != nil } }
+        pruneAgentConversations(next)
         markAgentsViewed()
         for id in busyTabIDs where next.tabs[id] == nil { busyTabIDs.remove(id); busySettleTasks.removeValue(forKey: id)?.cancel() }
         lastReportedDirectories = lastReportedDirectories.filter { next.sessions[$0.key] != nil }
@@ -1245,8 +1294,9 @@ public final class AppWorkspaceModel: ObservableObject {
             }
             self.errorMessage = L("Terminal input could not be sent. Check the session or try a smaller paste.")
         }
-        var launchCompleted = attemptID == nil
+        var launchCompleted = attemptID == nil, stopped = false
         terminal.onStateChanged = { [weak self, weak terminal] state in
+            if state == .closing { stopped = true }
             if state != .running, self?.pendingPaste?.target.paneID == paneID { self?.cancelPaste() }
             if !launchCompleted, let attemptID, state == .running || state == .closing, let pid = terminal?.processID {
                 launchCompleted = true
@@ -1267,11 +1317,12 @@ public final class AppWorkspaceModel: ObservableObject {
             self.closureCoordinator.forget(sessionID: sessionID)
             self.pendingProjectCommands.removeValue(forKey: sessionID)
             if let registration = self.askpassRegistrations.removeValue(forKey: sessionID) { self.askpass?.unregister(registration) }
-            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal)
+            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal, stopped: stopped)
             if self.terminals[paneID] === terminal {
                 self.shellStates.removeValue(forKey: paneID); self.inputWaits.removeValue(forKey: paneID); self.settleOutput(paneID: paneID)
                 self.taskRuns.removeValue(forKey: paneID)
                 self.clearProgress(paneID: paneID)
+                self.programStatusSessionEnded(paneID: paneID)
             }
             self.recordActivity(paneID: paneID, exited: true)
             self.enqueue(command)
@@ -1375,7 +1426,7 @@ public final class AppWorkspaceModel: ObservableObject {
 
     /// The most urgent progress among a tab's panes (FR-T09).
     public func progress(tabID: UUID) -> TerminalProgress? {
-        TerminalProgress.aggregate(snapshot.tabs[tabID]?.root.paneIDs.compactMap { progress[$0] } ?? [])
+        TerminalProgress.aggregate(snapshot.tabs[tabID]?.root.paneIDs.compactMap(shownProgress(paneID:)) ?? [])
     }
 
     public var spacesNeedingInput: Set<UUID> {
@@ -1406,7 +1457,7 @@ public final class AppWorkspaceModel: ObservableObject {
 
     /// At the shell prompt (known through integration) nothing is waiting on a program: a completion bell or the
     /// user's own `stty -echo` must not label the tab.
-    private func atShellPrompt(_ paneID: UUID) -> Bool { shellStates[paneID]?.commandRunning == false }
+    func atShellPrompt(_ paneID: UUID) -> Bool { shellStates[paneID]?.commandRunning == false }
 
     private func setPasswordPrompt(_ active: Bool, paneID: UUID) {
         if active, !atShellPrompt(paneID) {
@@ -1440,13 +1491,18 @@ public final class AppWorkspaceModel: ObservableObject {
         }
         guard notificationLimiter.allow(paneID, at: activityNow()) else { return }
         let title = notification.title.isEmpty ? paneTitle(paneID) : notification.title
+        desktopNotifier.post(DesktopNotification(paneID: paneID, title: title, subtitle: programNotificationContext(paneID: paneID, title: title), body: notification.body))
+    }
+
+    /// "Space › Tab · program" for a notification a program posted (FR-T08, FR-PS07).
+    func programNotificationContext(paneID: UUID, title: String) -> String {
+        guard let pane = snapshot.panes[paneID] else { return "" }
         // Only the program's name, never its command line.
         let source = agentDefinition(paneID: paneID)?.name ?? detectedAgent(paneID: paneID)?.name ?? shellStates[paneID]?.commandName
         // An automatic tab title that follows this pane already names its agent or program (FR-SI05, FR-AG15).
         let tab = snapshot.tabs[pane.tabID]
         let tabNamesSource = tab?.title == WorkspaceTab.defaultTitle && tab?.activePaneID == paneID
-        let subtitle = notificationContext(paneID: paneID, source: source == title || tabNamesSource ? nil : source)
-        desktopNotifier.post(DesktopNotification(paneID: paneID, title: title, subtitle: subtitle, body: notification.body))
+        return notificationContext(paneID: paneID, source: source == title || tabNamesSource ? nil : source)
     }
 
     /// Where a notification came from (FR-T08): "Space › Tab", plus " · source" when the agent or program is known.
@@ -1521,6 +1577,9 @@ public final class AppWorkspaceModel: ObservableObject {
             if changed { self.refreshTerminalAccessibility() }
         }
     }
+
+    /// When the pane's last OSC 9;4 report arrived, to compare with its program's progress (FR-PS06).
+    func progressUpdatedAt(paneID: UUID) -> Date { progressTrackers[paneID]?.updatedAt ?? .distantPast }
 
     private func clearProgress(paneID: UUID) {
         progressTrackers.removeValue(forKey: paneID)
@@ -1603,6 +1662,7 @@ public final class AppWorkspaceModel: ObservableObject {
         if case .promptStart = event {
             if inputWaits[paneID] != nil { inputWaits.removeValue(forKey: paneID) }
             clearProgress(paneID: paneID)
+            programStatusPromptStarted(paneID: paneID)
             // The shell is reading input now, so a project's command can be typed.
             submitProjectCommand(paneID: paneID)
         }
@@ -1755,6 +1815,7 @@ public final class AppWorkspaceModel: ObservableObject {
         agentStates.removeValue(forKey: pane.id)
         taskRuns.removeValue(forKey: pane.id)
         clearProgress(paneID: pane.id)
+        programStatusSessionEnded(paneID: pane.id)
         terminal.onPasswordPromptChanged = { [weak self, weak terminal] active in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.setPasswordPrompt(active, paneID: pane.id)
@@ -1774,6 +1835,14 @@ public final class AppWorkspaceModel: ObservableObject {
         terminal.onResized = { [weak self, weak terminal] columns, rows in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.liveSessionResized(paneID: pane.id, columns: columns, rows: rows)
+        }
+        terminal.onProgramStatus = { [weak self, weak terminal] message in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.applyProgramStatus(message, paneID: pane.id)
+        }
+        terminal.onFullReset = { [weak self, weak terminal] in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.programStatusReset(paneID: pane.id)
         }
         terminal.onShellIntegrationEvent = { [weak self, weak terminal] event in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
@@ -1880,6 +1949,7 @@ public final class AppWorkspaceModel: ObservableObject {
             guard let pane = result.snapshot.panes[id] else { return }
             terminal.adapter.detach()
             attachTerminal(pane)
+            forgetConversationResume(paneID: id)
             publish(result.snapshot)
             if startSession { await start(paneID: id) }
         } catch { errorMessage = L("The session could not be restarted.") }
@@ -2244,11 +2314,23 @@ public final class AppWorkspaceModel: ObservableObject {
         return TerminalPasteTarget(paneID: pane.id, sessionID: pane.sessionID)
     }
 
+    /// FR-CM02, FR-CM03: copy mode belongs to the focused pane. It ends when another pane, tab or space takes focus,
+    /// and when its pane moves to another tab.
+    private func leaveCopyModeAfterLayoutChange(previous: WorkspaceSnapshot, next: WorkspaceSnapshot) {
+        let active = presentation.activePane?.id
+        for (paneID, terminal) in terminals where terminal.copyModeActive {
+            func tab(_ snapshot: WorkspaceSnapshot) -> UUID? { snapshot.tabs.first { $0.value.root.paneIDs.contains(paneID) }?.key }
+            if paneID != active || tab(previous) != tab(next) { terminal.exitCopyMode() }
+        }
+    }
+
     public func requestPaste(_ input: TerminalPasteInput, paneID: UUID) {
         // `paste` writes to the PTY directly, past the terminal's own input suspension.
         guard !terminalInputBlocked, let target = currentPasteTarget, target.paneID == paneID,
             let session = snapshot.sessions[target.sessionID], let terminal = terminals[paneID]
         else { return }
+        // FR-CM02: refused while the pane is in copy mode, which stays on.
+        guard !terminal.copyModeActive else { return }
         let shell: String?
         switch session.launch {
         case .shell: shell = defaultShell
@@ -2296,6 +2378,7 @@ public final class AppWorkspaceModel: ObservableObject {
     public func shutdown(endingRemoteSessions: Bool = false) async -> Bool {
         cancelPaste()
         await directoryHistory?.flush()
+        await flushAgentConversations()
         let remote = Set(terminals.filter { $0.value.remoteTransport != nil }.keys)
         let ending = endingRemoteSessions ? Set(terminals.keys) : Set(terminals.keys).subtracting(remote)
         if !endingRemoteSessions { remote.forEach { terminals[$0]?.prepareForKeepRunning() } }
@@ -2303,6 +2386,8 @@ public final class AppWorkspaceModel: ObservableObject {
         stopAll()
         if endingRemoteSessions { remote.forEach { terminals[$0]?.stop() } }
         let closed = await finishClosure(ending)
+        // FR-AR07: a conversation reported while the agents were stopping is written too.
+        await flushAgentConversations()
         if !closed {
             shuttingDown = false
             if !endingRemoteSessions { remote.forEach { terminals[$0]?.prepareForKeepRunning(false) } }

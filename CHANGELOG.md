@@ -16,11 +16,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`agent.state` says when:** the event now carries `since`, when the run entered its state, the same time `agent.runs` reports (MC-5).
 - **`agent.respond` answers one prompt:** `expectedStateSince` (`trellis agent respond --expected-state-since`) takes a run's `since`; if the agent changed state after it, even to a newer prompt that also needs you, the answer is refused with `INVALID_STATE` and nothing is typed. Trellis Mobile's agent bar sends it (MC-5, FR-MC14).
 - **Keep this Mac awake while agents run (Settings → Remote Access):** off by default; when on, Trellis prevents idle sleep while an agent pane is working, so a phone can still reach the Mac. Closing the lid still sleeps it (MC-24).
+- **An agent in each split:** the Agents view's **This Tab** choice is now **This Pane**, and it works per split. Click into any split and open an agent there, in place of its idle shell, even when another split of the same tab already runs one. Only a pane that runs an agent itself hides the choice.
+
+- **Each agent pane resumes its own conversation:** with two Claude Code panes in one folder, **Resume** used to continue the same, newest conversation in both. Trellis now learns each pane's conversation from Claude Code's own hooks (its identifier, nothing from the conversation itself) and keeps it across quit, logout and a Mac restart, so a stopped or exited pane offers **Resume Conversation** and continues exactly its own. A pane without one, or an agent that can't resume by ID yet (Codex, OpenCode and pi for now), keeps **Resume Last Conversation**. If the conversation can't be opened (its transcript was deleted, say), the pane says so and offers **Resume Last Conversation** and **Start New**; nothing restarts by itself. **Settings → Agents → Resume agent conversations when Trellis restores them** (off by default) starts those panes for you after a restart, at most four at a time, never a shell. Your own agent definitions can opt in with `"version": 2` and `resumeConversationArguments` (for example `["--resume", "{conversation}"]`). Automation sees `conversationId` (with session.execute) and takes `resume: "conversation"`; the CLI takes `trellis agent restart --session S --resume conversation`.
+
+- **Copy mode:** select and copy terminal text without the mouse. Press **Edit → Copy Mode** (⇧⌘C) in a pane: a block cursor appears, you move it with vi-style keys (`h` `j` `k` `l`, `w` `b` `e`, `0` `$`, `g` `G`, counts, `f`/`t`, `/` and `?` search, `[` `]` prompt jumps with shell integration), select with `v` or `V`, and copy with `y` (or `Y` for the whole line). While it is on no key reaches the program, paste is refused, and output keeps arriving without moving your selection; the pane header shows "Copy mode". Escape or `q` leaves. A shortcut you had already put on ⇧⌘C keeps it.
+
+- **Program status:** any program can tell Trellis what it is doing with one escape sequence (the Program Status Protocol, OSC 7501): working, waiting for an approval, a question or a sign-in, finished or failed. A build, deploy script or test runner then shows on its tab the way a coding agent does: **Needs approval**, **Question**, **Sign-in needed** or **Needs you** while it waits, **Error** or **Done** until you look at the pane, and the moving top edge (or a filled bar with a percentage) while it works. The pane header shows the state and the program's title, VoiceOver reads them, and a program that needs you or finishes while its pane is out of view posts a desktop notification. Working and waiting states clear at the shell's next prompt, so nothing needs a heartbeat. Automation sees it as `attention.programStatus` and the `pane.programStatus` event.
+
+- **Post-quantum SSH:** a saved host can now require post-quantum key exchange. Turn on **Require safe connections** in **File → Hosts…** (the host list then marks it with a green **SAFE** badge) and every connection to that host, including remote workspaces, uses only ML-KEM-768 or sntrup761 hybrid key exchange, so traffic recorded today can't be decrypted later with a quantum computer. macOS's own ssh settings prefer a classical algorithm, so without this most connections from a Mac aren't post-quantum even when the server could be. A server older than OpenSSH 9.0 is refused with ssh's own message. **Settings → Sessions → New SSH hosts require safe connections** turns it on for hosts you add from now on. The option keeps a saved password; automation clients approved for the host have to be approved again. Automation and the CLI see it as `requirePostQuantum` (`trellis host update --require-post-quantum true`).
 
 ### Changed
 
 - **Settings → Remote Access:** the Remote Control pane (MCP server) and the phone settings now share one pane, with a **Phones and tablets** section and an **MCP server** section. Each keeps its own switches, port and Tailscale exposure, so turning one on never exposes the other; the MCP server's changes still wait for **Apply**.
 - **`grants.json` schema 3:** written only once a phone or iPad is paired (not possible yet); without one the file stays schema 2, so earlier releases still read it. See [Permissions](docs/api/permissions.md#storage) (MC-4).
+
+### Fixed
+
+- **"Another Trellis is connected" after an update:** when an update replaced or moved away the background helper that kept your sessions, Settings → Session Broker blamed another Trellis, new sessions quietly stopped surviving quit, and nothing could stop the old helper. Trellis now says the helper was started by an earlier version, asks at launch whether to stop it, and offers **Stop…** in Settings; the next new session starts a helper of the current version.
+
+- **Uninstall advice:** the command suggested for ending leftover session helpers (`pkill -HUP`) did nothing, because the helper ignores hang-ups. It now suggests `pkill -TERM -x trellis-broker`, which ends them and their sessions.
+
+## [1.4.3] - 2026-12-02
+
+Fixes where the Projects, Settings and Hosts windows open, and dragging tabs by their upper half.
+
+### Fixed
+
+- **Projects, Settings and Hosts open over Trellis:** they used to open in the middle of the main screen, even when the Trellis window was on another display or Space. Now they open centered over the Trellis window.
+- **Dragging a tab by its upper half moved the window:** the top of the tab row still belonged to the system title bar, so a drag that began there moved the window instead of reordering the tab. Tabs now drag from anywhere on them; the empty part of the tab row still moves the window.
 
 ## [1.4.2] - 2026-11-29
 
@@ -552,7 +576,8 @@ Measured on the release build on an Apple M1 Pro running macOS 26.6. Reproduce w
 - The bundle identifier `dev.trellis` is provisional.
 - MVP limits: one native application window and manual upgrades.
 
-[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/bearstouch/trellis/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/bearstouch/trellis/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/bearstouch/trellis/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/bearstouch/trellis/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/bearstouch/trellis/compare/v1.4.0-beta.1...v1.4.0

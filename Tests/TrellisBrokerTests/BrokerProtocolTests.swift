@@ -186,3 +186,16 @@ final class BrokerCoreTests: XCTestCase {
         XCTAssertFalse(identity.permitsSignal(current: reused, ownerPID: 10), "A reused PID")
     }
 }
+
+/// FR-R09: the path a process was started from, which tells a broker an update moved away from one of another app copy.
+final class BrokerStartPathTests: XCTestCase {
+    func testAProcessStartPathIsWhereItWasStartedFrom() throws {
+        let started = try XCTUnwrap(BrokerFiles.startPath(pid: getpid()))
+        XCTAssertEqual(BrokerFiles.realPath(started), BrokerFiles.executablePath(pid: getpid()))
+    }
+
+    func testAProcessThatDoesNotExistHasNoStartPath() {
+        XCTAssertNil(BrokerFiles.startPath(pid: -1))
+        XCTAssertNil(BrokerFiles.startPath(pid: Int32.max))
+    }
+}
