@@ -188,14 +188,14 @@ extension AppWorkspaceModel {
         }
     }
 
-    /// FR-AG17: **This Tab** is offered while no agent runs in the focused pane's tab.
-    public var canLaunchAgentInFocusedTab: Bool {
-        guard let paneID = presentation.activePane?.id, let tabID = snapshot.panes[paneID]?.tabID else { return false }
-        return !agentRunning(inTab: tabID)
+    /// FR-AG17: **This Pane** is offered while the focused pane itself runs no agent, whatever its splits run.
+    public var canLaunchAgentInFocusedPane: Bool {
+        guard let paneID = presentation.activePane?.id else { return false }
+        return !agentRunning(paneID: paneID)
     }
 
-    /// The chosen placement, with New Tab standing in for This Tab while the focused tab already has an agent.
-    public var effectiveAgentPlacement: AgentPlacement { agentPlacement == .currentTab && !canLaunchAgentInFocusedTab ? .tab : agentPlacement }
+    /// The chosen placement, with New Tab standing in for This Pane while the focused pane already runs an agent.
+    public var effectiveAgentPlacement: AgentPlacement { agentPlacement == .currentTab && !canLaunchAgentInFocusedPane ? .tab : agentPlacement }
 
     /// Opens an agent for the focused pane, with the view's placement; `flipPlacement` (⌥) uses the other one: Split for
     /// New Tab, New Tab for the others (FR-AG07).

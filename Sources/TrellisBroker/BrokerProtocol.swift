@@ -29,6 +29,8 @@ public enum BrokerProtocol {
     public static let agentEventsFeature = "agentEvents"
     /// `agentEvent` with an `info …` event (FR-AG19): announced by apps that show an agent's model and effort.
     public static let agentInfoFeature = "agentInfo"
+    /// `agentEvent` with an `info conversation=…` event (FR-AR01): announced by apps that resume one conversation.
+    public static let agentConversationFeature = "agentConversation"
     /// Beside the broker's socket; agent hooks send their datagrams here (FR-AG08).
     public static let agentSocketName = "agent.sock"
     public static let agentSocketVariable = "TRELLIS_AGENT_SOCKET"
@@ -275,12 +277,15 @@ public struct BrokerAttachment: Codable, Equatable, Sendable {
     public var agentEvent: String?
     /// The last `info …` event (FR-AG19), sent only to a client that announced `agentInfoFeature`.
     public var agentInfo: String?
+    /// The last `info conversation=…` event (FR-AR01), kept apart from `agentInfo` so a later model report never hides
+    /// it; sent only to a client that announced `agentConversationFeature`.
+    public var agentConversation: String?
     public init(
         record: BrokerSessionRecord, nonce: String?, passwordPrompt: Bool, truncated: Bool, offset: UInt64? = nil, resumed: Bool? = nil, agentEvent: String? = nil,
-        agentInfo: String? = nil
+        agentInfo: String? = nil, agentConversation: String? = nil
     ) {
         self.record = record; self.nonce = nonce; self.passwordPrompt = passwordPrompt; self.truncated = truncated
-        self.offset = offset; self.resumed = resumed; self.agentEvent = agentEvent; self.agentInfo = agentInfo
+        self.offset = offset; self.resumed = resumed; self.agentEvent = agentEvent; self.agentInfo = agentInfo; self.agentConversation = agentConversation
     }
 }
 

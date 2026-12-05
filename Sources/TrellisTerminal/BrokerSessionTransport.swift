@@ -19,11 +19,14 @@ public struct BrokerAdoption {
     public let agentEvent: String?
     /// The last `info …` event (FR-AG19).
     public let agentInfo: String?
+    /// The last `info conversation=…` event (FR-AR01).
+    public let agentConversation: String?
     public init(
-        sessionID: UUID, processID: Int32?, exitCode: Int32?, nonce: String?, replay: Data, transport: (any TerminalProcessTransport)?, agentEvent: String? = nil, agentInfo: String? = nil
+        sessionID: UUID, processID: Int32?, exitCode: Int32?, nonce: String?, replay: Data, transport: (any TerminalProcessTransport)?, agentEvent: String? = nil, agentInfo: String? = nil,
+        agentConversation: String? = nil
     ) {
         self.sessionID = sessionID; self.processID = processID; self.exitCode = exitCode; self.nonce = nonce; self.replay = replay; self.transport = transport
-        self.agentEvent = agentEvent; self.agentInfo = agentInfo
+        self.agentEvent = agentEvent; self.agentInfo = agentInfo; self.agentConversation = agentConversation
     }
 }
 
@@ -405,7 +408,8 @@ public final class BrokerSessionClient: SessionBrokerClient {
         let running = attachment.record.running
         return BrokerAdoption(
             sessionID: sessionID, processID: running ? attachment.record.processID : nil, exitCode: attachment.record.exitCode,
-            nonce: attachment.nonce, replay: replay, transport: running ? transport : nil, agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo)
+            nonce: attachment.nonce, replay: replay, transport: running ? transport : nil, agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo,
+            agentConversation: attachment.agentConversation)
     }
 
     public func release(sessionID: UUID) { open?.post(.release(sessionID: sessionID)) }

@@ -452,6 +452,29 @@ public final class AppWorkspaceModel: ObservableObject {
     var agentPathCheckedAt: Date?
     /// Sessions whose launch ran the agent's installer first.
     var agentInstalling: Set<UUID> = []
+    /// FR-AR07: injected at launch; nil remembers no conversations, and every pane offers Resume Last Conversation.
+    public var agentConversationStore: AgentConversationStore?
+    /// FR-AR05: each agent pane's recorded conversation, a copy of the store's because pane views read it synchronously.
+    @Published public internal(set) var agentConversations: [UUID: AgentConversationEntry] = [:] {
+        didSet { if onLiveEvents != nil, agentConversations != oldValue { liveConversationsChanged(from: oldValue) } }
+    }
+    /// FR-AR06: panes whose conversation couldn't be resumed; they offer Resume Last Conversation and Start New.
+    @Published public internal(set) var agentResumeFailures: Set<UUID> = []
+    /// FR-AR06: a conversation resume in flight, until its first hook event or its exit.
+    var conversationResumes: [UUID: ConversationResume] = [:]
+    /// FR-AR09: restored agent panes waiting to resume their conversation, in sidebar order, and those starting now.
+    var autoResumeQueue: [UUID] = []
+    var autoResumeStarting: Set<UUID> = []
+    /// The last of the ordered `agent-conversations.json` writes, and which one it is (`writeAgentConversations`).
+    var conversationWrites: Task<Void, Never>?
+    var conversationWriteGeneration: UInt64 = 0
+    /// FR-AR09: hosts whose kept sessions the restored panes have had their chance to adopt; before that a stopped remote
+    /// pane isn't known to have lost its agent.
+    var remoteSessionsReconciled: Set<UUID> = []
+    /// FR-AR09: sessions the local broker still runs that no pane holds, and whether a broker that couldn't be listed
+    /// (incompatible, busy) may hold some. A stopped pane's agent may be among them, so it isn't resumed beside it.
+    var brokerUnclaimedSessions: Set<UUID> = []
+    var brokerSessionsUnknown = false
     /// FR-AG22: each opted-in agent's subscription usage, by agent ID; runtime only, never persisted.
     @Published public internal(set) var agentUsage: [String: AgentUsageStatus] = [:]
     public var agentUsageClient = AgentUsageClient.live
@@ -758,7 +781,13 @@ public final class AppWorkspaceModel: ObservableObject {
         }
     }
     /// Each remote workspace host's link, for the sidebar and pane headers (FR-RW07, FR-RW16).
-    @Published public internal(set) var remoteLinks: [UUID: RemoteLinkDisplay] = [:] { didSet { if onLiveEvents != nil, remoteLinks != oldValue { liveRemoteLinksChanged(from: oldValue) } } }
+    @Published public internal(set) var remoteLinks: [UUID: RemoteLinkDisplay] = [:] {
+        didSet {
+            if onLiveEvents != nil, remoteLinks != oldValue { liveRemoteLinksChanged(from: oldValue) }
+            // FR-AR09: a remote agent pane waiting to resume goes once its link is up; nothing here opens one.
+            if !autoResumeQueue.isEmpty, remoteLinks != oldValue { drainAgentAutoResume() }
+        }
+    }
     /// Remote sessions closed while their host was unreachable, hung up once it is reachable again.
     var pendingRemoteHangups: [UUID: Set<UUID>] = [:]
     /// How long a host's broker may take to answer after a reconnect: each re-attach's share (FR-RW08) and the session list.
@@ -872,6 +901,7 @@ public final class AppWorkspaceModel: ObservableObject {
             // A kept session's broker replay replaces its saved text, so adopt first.
             let replayed = await reattachBrokerSessions()
             await restoreScrollbackText(skipping: replayed)
+            await loadAgentConversations()
             // Remote hosts can be slow or need a password; their panes re-attach as each answers (FR-RW09).
             Task { await reattachRemoteSessions() }
             return true
@@ -928,6 +958,12 @@ public final class AppWorkspaceModel: ObservableObject {
         do {
             if useBackup, let backup = recoveryBackup { try await applyRestored(backup) }
             recoveryMessage = nil; recoveryBackup = nil; backupAvailable = false
+            // The recovered workspace's panes get their conversations back, as at launch (FR-AR07, FR-AR09).
+            // Launch found no pane for the sessions the broker kept; the recovered panes adopt theirs before any resumes.
+            if useBackup {
+                _ = await reattachBrokerSessions(askAboutOrphans: false)
+                await loadAgentConversations()
+            }
         } catch { errorMessage = L("The backup could not be restored.") }
         isRestoring = false
         if !persistenceReadOnly, recoveryMessage == nil { _ = await flushWorkspaceSave() }
@@ -1050,6 +1086,7 @@ public final class AppWorkspaceModel: ObservableObject {
         // Looking at the pane answers a bell; a password prompt stays until echo returns.
         if let viewed = presentation.activePane?.id, inputWaits[viewed] == .attention { inputWaits.removeValue(forKey: viewed) }
         if agentStates.keys.contains(where: { next.panes[$0] == nil }) { agentStates = agentStates.filter { next.panes[$0.key] != nil } }
+        pruneAgentConversations(next)
         markAgentsViewed()
         for id in busyTabIDs where next.tabs[id] == nil { busyTabIDs.remove(id); busySettleTasks.removeValue(forKey: id)?.cancel() }
         lastReportedDirectories = lastReportedDirectories.filter { next.sessions[$0.key] != nil }
@@ -1232,8 +1269,9 @@ public final class AppWorkspaceModel: ObservableObject {
             }
             self.errorMessage = L("Terminal input could not be sent. Check the session or try a smaller paste.")
         }
-        var launchCompleted = attemptID == nil
+        var launchCompleted = attemptID == nil, stopped = false
         terminal.onStateChanged = { [weak self, weak terminal] state in
+            if state == .closing { stopped = true }
             if state != .running, self?.pendingPaste?.target.paneID == paneID { self?.cancelPaste() }
             if !launchCompleted, let attemptID, state == .running || state == .closing, let pid = terminal?.processID {
                 launchCompleted = true
@@ -1254,7 +1292,7 @@ public final class AppWorkspaceModel: ObservableObject {
             self.closureCoordinator.forget(sessionID: sessionID)
             self.pendingProjectCommands.removeValue(forKey: sessionID)
             if let registration = self.askpassRegistrations.removeValue(forKey: sessionID) { self.askpass?.unregister(registration) }
-            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal)
+            self.agentSessionEnded(paneID: paneID, sessionID: sessionID, code: code, current: self.terminals[paneID] === terminal, stopped: stopped)
             if self.terminals[paneID] === terminal {
                 self.shellStates.removeValue(forKey: paneID); self.inputWaits.removeValue(forKey: paneID); self.settleOutput(paneID: paneID)
                 self.taskRuns.removeValue(forKey: paneID)
@@ -1882,6 +1920,7 @@ public final class AppWorkspaceModel: ObservableObject {
             guard let pane = result.snapshot.panes[id] else { return }
             terminal.adapter.detach()
             attachTerminal(pane)
+            forgetConversationResume(paneID: id)
             publish(result.snapshot)
             if startSession { await start(paneID: id) }
         } catch { errorMessage = L("The session could not be restarted.") }
@@ -2310,6 +2349,7 @@ public final class AppWorkspaceModel: ObservableObject {
     public func shutdown(endingRemoteSessions: Bool = false) async -> Bool {
         cancelPaste()
         await directoryHistory?.flush()
+        await flushAgentConversations()
         let remote = Set(terminals.filter { $0.value.remoteTransport != nil }.keys)
         let ending = endingRemoteSessions ? Set(terminals.keys) : Set(terminals.keys).subtracting(remote)
         if !endingRemoteSessions { remote.forEach { terminals[$0]?.prepareForKeepRunning() } }
@@ -2317,6 +2357,8 @@ public final class AppWorkspaceModel: ObservableObject {
         stopAll()
         if endingRemoteSessions { remote.forEach { terminals[$0]?.stop() } }
         let closed = await finishClosure(ending)
+        // FR-AR07: a conversation reported while the agents were stopping is written too.
+        await flushAgentConversations()
         if !closed {
             shuttingDown = false
             if !endingRemoteSessions { remote.forEach { terminals[$0]?.prepareForKeepRunning(false) } }

@@ -16,8 +16,14 @@ public struct AgentSummaryV2: Sendable, Equatable {
     public var unseen: Bool
     /// As the agent reported them (FR-AG19): untrusted text.
     public var settings: AgentSettings
-    public init(agentID: String, state: AgentState, managed: Bool = true, since: Date? = nil, unseen: Bool = false, settings: AgentSettings = AgentSettings()) {
+    /// The pane's recorded conversation (FR-AR10); shown only with session.execute.
+    public var conversationID: String?
+    public init(
+        agentID: String, state: AgentState, managed: Bool = true, since: Date? = nil, unseen: Bool = false, settings: AgentSettings = AgentSettings(),
+        conversationID: String? = nil
+    ) {
         self.agentID = agentID; self.state = state; self.managed = managed; self.since = since; self.unseen = unseen; self.settings = settings
+        self.conversationID = conversationID
     }
 }
 
@@ -252,7 +258,11 @@ public struct ProjectionV2: Sendable {
             attention.set("programStatus", JSONValue.object(members))
         }
         object.set("attention", attention.json)
-        if let agent = live.agent { object.set("agent", JSONValue.object(["agentId": .string(agent.agentID), "state": .string(agent.state.rawValue)])) }
+        if let agent = live.agent {
+            var member: [String: JSONValue] = ["agentId": .string(agent.agentID), "state": .string(agent.state.rawValue)]
+            if executes, let conversation = agent.conversationID { member["conversationId"] = .string(conversation) }
+            object.set("agent", JSONValue.object(member))
+        }
         if let task = live.task { object.set("task", JSONValue.object(["taskId": .string(task.taskID), "phase": .string(Self.phase(task))])) }
         return object.json
     }

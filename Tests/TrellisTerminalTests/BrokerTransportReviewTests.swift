@@ -144,6 +144,52 @@ final class BrokerTransportReviewTests: XCTestCase {
         XCTAssertEqual(shown.last, UInt8((chunks - 1) & 0xff), "The most recent output is kept")
         connection.close()
     }
+    /// FR-AR01: a conversation reported while the link was down reaches the app with the resume's attach reply, since the
+    /// helper never repeats one it already holds. Without a hook event the session has no agent state to decorate.
+    func testResumeHandsOverTheConversationTheLinkMissed() async throws {
+        /// A broker end that answers every attach with the same agent state.
+        func broker(event: String?, conversation: String?) -> (BrokerConnection, Int32) {
+            var fds: [Int32] = [0, 0]
+            XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+            let peer = fds[1]
+            Thread.detachNewThread {
+                var decoder = BrokerFrameDecoder(), buffer = [UInt8](repeating: 0, count: 4096)
+                while true {
+                    let read = Darwin.read(peer, &buffer, buffer.count)
+                    guard read > 0, let frames = try? decoder.append(Data(buffer[0..<read])) else { return }
+                    for frame in frames {
+                        guard let envelope = frame.envelope, let id = envelope.requestID, case .attach(let session, _, _, _) = envelope.message else { continue }
+                        let record = BrokerSessionRecord(sessionID: session, processID: 4242, running: true, waitStatus: nil)
+                        let attachment = BrokerAttachment(
+                            record: record, nonce: nil, passwordPrompt: false, truncated: false, offset: 0, resumed: true, agentEvent: event, agentConversation: conversation)
+                        let reply = try! BrokerFrame.control(BrokerEnvelope(requestID: id, message: .attached(attachment))).encoded
+                        reply.withUnsafeBytes { _ = Darwin.write(peer, $0.baseAddress, reply.count) }
+                    }
+                }
+            }
+            return (BrokerConnection(fd: fds[0]), peer)
+        }
+        let size = try TerminalSize(columns: 80, rows: 24)
+        for (event, expected) in [("start", "info conversation=new-1"), (nil, nil)] as [(String?, String?)] {
+            let (first, firstPeer) = broker(event: event, conversation: "info conversation=old-1")
+            let (next, nextPeer) = broker(event: event, conversation: "info conversation=new-1")
+            defer {
+                shutdown(firstPeer, SHUT_RDWR); shutdown(nextPeer, SHUT_RDWR)
+                first.close(); next.close(); Darwin.close(firstPeer); Darwin.close(nextPeer)
+            }
+            let transport = RemoteSessionTransport(sessionID: UUID(), hostID: UUID(), connection: first)
+            let attached = await transport.attach(size: size)
+            XCTAssertNotNil(attached)
+            XCTAssertNil(transport.takeResumedAgentConversation(), "An adoption's conversation comes with its attachment")
+            transport.beginDelivery()
+            transport.brokerDisconnected()
+            let resumed = await transport.resume(on: next, size: size)
+            XCTAssertTrue(resumed)
+            XCTAssertEqual(transport.takeResumedAgentConversation(), expected)
+            XCTAssertNil(transport.takeResumedAgentConversation(), "Handed over once")
+        }
+    }
+
     func testAHostsSessionsResumeInCappedBatches() async throws {
         let count = RemoteSessionTransport.resumeBatch + 2
         /// A broker end that answers attaches only once it holds the next of `batches`, so one-at-a-time attaches never

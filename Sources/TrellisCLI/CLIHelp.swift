@@ -104,8 +104,8 @@ enum CLIHelp {
             "runs": Command("[--space SPACE] [--state STATE]"),
             "start": Command(
                 "--agent AGENT \(agentPlacements[0]) [--directory DIR] [--resume]", "--agent AGENT \(agentPlacements[1]) [--directory DIR] [--resume]",
-                "--agent AGENT \(agentPlacements[2]) [--directory DIR] [--resume]"),
-            "restart": Command("--session SESSION [--resume]"),
+                "--agent AGENT \(agentPlacements[2]) [--directory DIR] [--resume [conversation]]"),
+            "restart": Command("--session SESSION [--resume [conversation]]"),
             "respond": Command("--session SESSION --action approve|reject|reply [--text TEXT] [--expected-state STATE]"),
             "install": Command("--agent AGENT \(agentPlacements[0])", "--agent AGENT \(agentPlacements[1])", "--agent AGENT \(agentPlacements[2])")
         ],
@@ -229,7 +229,7 @@ enum CLIHelp {
         "resolved": Option("Export the resolved palette"),
         "resource": Option("ID", "Only events for this resource UUID (repeatable)"),
         "restore": Option("Restore the pane instead of maximizing it"),
-        "resume": Option("Continue the agent's last conversation"),
+        "resume": Option("[conversation]", "Continue the agent's last conversation; with conversation, the pane's own"),
         "session": Option("SESSION", "Session UUID"),
         "setup": Option("Create the folder and clone what's missing first"),
         "shell": Option("Start a login shell"),

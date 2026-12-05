@@ -83,9 +83,9 @@ Lookups follow `nextCursor` to the end. A name that matches several resources ex
 | `agent list` | `agent.list` | `[--machine local\|HOST]` |
 | `agent get` | `agent.get` | `--agent` |
 | `agent runs` | `agent.runs` | `[--space] [--state ready\|working\|needsInput\|done\|error]` |
-| `agent start` | `agent.start` | `--agent`, one placement, `[--directory DIR] [--resume]` |
+| `agent start` | `agent.start` | `--agent`, one placement, `[--directory DIR] [--resume [conversation]]` |
 | `agent install` | `agent.install` | `--agent`, one placement |
-| `agent restart` | `agent.restart` | `--session [--resume]` |
+| `agent restart` | `agent.restart` | `--session [--resume [conversation]]`: alone, the last conversation; `--resume conversation`, the pane's own (FR-AR10) |
 | `agent respond` | `agent.respond` | `--session --action approve\|reject\|reply [--text T] [--expected-state S]` |
 | `host list` | `host.list` | `[--query TEXT] [--tags a,b]` |
 | `host get` / `delete` | `host.get` / `delete` | `--host` |

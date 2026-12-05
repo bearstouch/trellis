@@ -74,7 +74,7 @@ change in `ThirdParty/SwiftTerm/PATCHES.md`. Never import SwiftTerm outside `Tre
   → Pane → Session. UUIDs stay stable across saves and stopped restore.
 - Session states: `stopped → starting → running → exited|failed`; `running → closing → exited`.
   Restart creates a new session UUID in the same pane. Restored workspaces start **stopped**;
-  never replay typed input.
+  never replay typed input (opt-in exception: FR-AR09 resumes agent panes' own conversations).
 - Closing a running pane needs confirmation; graceful group termination, 2 s wait, then explicit
   force. Never signal a reused PID.
 - PTY I/O and parsing off the main thread; view updates on `@MainActor`. Bound large output.

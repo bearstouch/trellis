@@ -35,7 +35,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
             (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged"]),
             (.attention, ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy"]),
             (.shell, ["command.started", "command.finished", "folder.changed"]),
-            (.agent, ["agent.state", "agent.settings", "agent.started", "agent.ended", "agent.availability"]),
+            (.agent, ["agent.state", "agent.settings", "agent.conversation", "agent.started", "agent.ended", "agent.availability"]),
             (.remote, ["remote.link", "remote.helper"]),
             (.project, ["project.created", "project.updated", "project.deleted", "project.launched"]),
             (.task, ["task.run"]),
@@ -49,7 +49,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
     }()
 
     /// Live status reported at most once per window per resource and type (the latest state wins).
-    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings"]
+    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings", "agent.conversation"]
 }
 
 /// A host an event concerns. Remote link and helper events need the host's current approval (`connectionRevision`);
@@ -221,10 +221,21 @@ extension EventDraftV2 {
         return event
     }
 
-    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?) -> Self {
+    /// FR-AR10: the conversation ID is shown only with session.execute, like a pane's `folder`.
+    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, conversationID: String? = nil) -> Self {
         var data: [String: JSONValue] = ["agentId": .string(agentID), "state": .string(state.rawValue)]
         if let previous { data["previous"] = .string(previous.rawValue) }
-        return session("agent.state", ref, data)
+        if let conversationID { data["conversationId"] = .string(conversationID) }
+        var event = session("agent.state", ref, data)
+        event.fieldRules["conversationId"] = .capability(.sessionExecute)
+        return event
+    }
+
+    /// FR-AR10: the pane's agent reported a new conversation. Without session.execute the event says only that it changed.
+    public static func agentConversation(_ ref: PaneRefV2, agentID: String, conversationID: String) -> Self {
+        var event = session("agent.conversation", ref, ["agentId": .string(agentID), "conversationId": .string(conversationID)])
+        event.fieldRules["conversationId"] = .capability(.sessionExecute)
+        return event
     }
 
     /// Agent-reported model names are untrusted text, returned as data.

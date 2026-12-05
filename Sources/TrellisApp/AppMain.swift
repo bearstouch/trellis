@@ -233,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await hosts.load()
             await model.loadDirectoryHistory(hosts: hosts.loadFailed ? nil : hosts.hosts)
             let restored = await model.loadWorkspace()
+            // FR-AR07: a deleted host's conversations go; an unreadable host library drops none.
+            if !hosts.loadFailed { await model.retainAgentConversations(hosts: Set(hosts.hosts.map(\.id))) }
             await model.refresh()
             guard !Task.isCancelled else { return }
             if !restored, model.snapshot.spaces.isEmpty {
@@ -956,6 +958,7 @@ struct TrellisMain {
             model.agentsDirectory = directory.appendingPathComponent("Agents", isDirectory: true)
             model.reloadAgentCatalog()
             model.directoryHistory = DirectoryHistory(stateDirectory: directory)  // FR-DJ09
+            model.agentConversationStore = AgentConversationStore(stateDirectory: directory)  // FR-AR07
             let hosts = HostListModel(library: HostLibrary(storage: HostFileStorage(directory: directory), secrets: KeychainHostSecretStore()))
             hosts.newHostsRequirePostQuantum = { [weak model] in model?.appearance.newHostsRequirePostQuantum ?? false }  // FR-H10
             // FR-RW17: the Linux helpers ship in Resources/remote (scripts/build-remote-helpers.sh); macOS hosts get the bundled broker.

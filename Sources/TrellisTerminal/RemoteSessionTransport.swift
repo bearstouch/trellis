@@ -41,6 +41,8 @@ public final class RemoteSessionTransport: TerminalProcessTransport, BrokerSessi
     private var resuming = false
     private var ended = false
     private var sessionGone = false
+    /// The conversation the helper held when this session last resumed, if its hooks had spoken; taken once by the app.
+    private var resumedAgentConversation: String?
     private var replay = Data()
 
     public init(sessionID: UUID, hostID: UUID, connection: BrokerConnection) {
@@ -103,6 +105,7 @@ public final class RemoteSessionTransport: TerminalProcessTransport, BrokerSessi
         }
         let missed = replay
         replay = Data()
+        resumedAgentConversation = attachment.agentEvent == nil ? nil : attachment.agentConversation
         linkLost = false
         onLinkChanged?(true)
         // A truncated replay already starts with a reset.
@@ -115,6 +118,11 @@ public final class RemoteSessionTransport: TerminalProcessTransport, BrokerSessi
             reportExit(attachment.record.exitCode)
         }
         return true
+    }
+
+    public func takeResumedAgentConversation() -> String? {
+        defer { resumedAgentConversation = nil }
+        return resumedAgentConversation
     }
 
     /// Re-attaches a host's sessions on `next` a few at a time: each attach is its own round trip, answered by request ID,

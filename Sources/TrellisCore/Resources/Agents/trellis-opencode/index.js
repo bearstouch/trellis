@@ -1,5 +1,5 @@
 // Trellis agent state for OpenCode 2.x (FR-AG21): reports when a turn starts, waits on you and finishes so the pane's
-// tab can show it. Only the event name (and the model's ID) is sent, through Trellis's helper; nothing from the
+// tab can show it. Only the event name (and the model's ID and the root session's ID, FR-AR01) is sent, through Trellis's helper; nothing from the
 // conversation leaves OpenCode. Trellis loads this with OPENCODE_CONFIG_CONTENT into the pane's own `--standalone`
 // server, so the helper and the pane's hook channel come from the environment. It never prints and never throws.
 import { spawn } from "node:child_process";
@@ -72,6 +72,8 @@ export default {
       }
       return roots.get(sessionID);
     };
+    // The root session's ID lets Trellis resume this conversation (`--session <id>`); the helper sends it apart from the model.
+    // It rides with the turn's start: the helper reports a conversation only from a turn, never from a bare `info`.
     const reportModel = async (sessionID) => {
       try {
         const model = (await ctx.session.get({ sessionID }))?.model;
@@ -88,8 +90,9 @@ export default {
           // A subagent's turns aren't the pane's, but its permission requests and questions wait on you all the same.
           const turn = event.type.startsWith("session.execution.");
           if (!name || !sessionID || (turn && !(await isRoot(sessionID)))) continue;
-          send(name);
-          if (event.type === "session.execution.started") await reportModel(sessionID);
+          const started = event.type === "session.execution.started";
+          send(name, started ? { session_id: sessionID } : undefined);
+          if (started) await reportModel(sessionID);
         }
       } catch {}
     })();

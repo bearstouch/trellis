@@ -41,6 +41,21 @@ final class CatalogV2Tests: XCTestCase {
         XCTAssertNil(fields(connect, ["hostId": pane, "placement": .object(["kind": .string("space")])]))
     }
 
+    /// FR-AR10: `resume` is true, false or "conversation", and the generated schema and help say so.
+    func testAgentRestartResumeAcceptsConversation() throws {
+        let restart = try spec("agent.restart")
+        for value: JSONValue in [.bool(true), .bool(false), .string("conversation")] { XCTAssertNil(fields(restart, ["sessionId": pane, "resume": value]), "\(value)") }
+        XCTAssertEqual(fields(restart, ["sessionId": pane, "resume": .string("latest")]), ["resume": .string("boolean, or one of conversation")])
+        XCTAssertEqual(fields(restart, ["sessionId": pane, "resume": .number(1)]), ["resume": .string("boolean, or one of conversation")])
+        let start = try spec("agent.start")
+        XCTAssertNil(fields(start, ["agentId": .string("a"), "placement": .object(["kind": .string("pane"), "paneId": pane]), "resume": .string("conversation")]))
+        let resume = try XCTUnwrap(restart.params.first { $0.name == "resume" })
+        XCTAssertEqual(resume.type.placeholder, "true|false|conversation")
+        guard case .object(let schema) = resume.jsonSchema else { return XCTFail("No schema") }
+        XCTAssertEqual(schema["type"], .array([.string("boolean"), .string("string")]))
+        XCTAssertEqual(schema["enum"], .array([.bool(true), .bool(false), .string("conversation")]))
+    }
+
     func testNestedSchemasAreClosedAndDescribeTheirVariants() throws {
         guard case .object(let schema) = try spec("session.start").inputSchema, case .object(let properties)? = schema["properties"],
             case .object(let launch)? = properties["launch"], case .object(let fields)? = launch["properties"], case .object(let kind)? = fields["kind"]

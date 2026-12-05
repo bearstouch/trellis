@@ -9,6 +9,8 @@ enum CLIParams {
         var params: [String: JSONValue] = [:]
         func set(_ key: String, _ option: String) { if let value = command.value(option) { params[key] = .string(value) } }
         func flag(_ key: String, _ name: String) { if command.has(name) { params[key] = .bool(true) } }
+        /// `--resume` continues the last conversation; `--resume conversation` the pane's own (FR-AR10).
+        func resume() { if command.has("resume") { params["resume"] = command.value("resume").map(JSONValue.string) ?? .bool(true) } }
         func uuid(_ option: String) throws -> JSONValue? {
             guard var raw = command.value(option) else { return nil }
             // `self` is the pane this command runs in, which Trellis names in the session's environment (API2-09).
@@ -199,8 +201,8 @@ enum CLIParams {
         case "agent start", "agent install":
             params["agentId"] = .string(try resolver.agent(command.value("agent") ?? ""))
             params["placement"] = try placement(newSpace: false, pane: true)
-            set("directory", "directory"); flag("resume", "resume")
-        case "agent restart": params["sessionId"] = try uuid("session"); flag("resume", "resume")
+            set("directory", "directory"); resume()
+        case "agent restart": params["sessionId"] = try uuid("session"); resume()
         case "agent respond":
             params["sessionId"] = try uuid("session"); set("action", "action"); set("text", "text"); set("expectedState", "expected-state")
         case "remote open": params["hostId"] = try host(); set("name", "name"); flag("start", "start")

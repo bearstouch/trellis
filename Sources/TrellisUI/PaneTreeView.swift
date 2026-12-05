@@ -118,10 +118,19 @@ struct PaneTreeView: View {
                         // Text, not only color, reports stopped/exited/failed panes.
                         Text(SessionStatusText.describe(terminal.sessionState, exitCode: terminal.exitCode)).accessibilityHidden(true)
                     }
-                    if terminal.sessionState == .exited || terminal.sessionState == .failed, let agent = model.agentDefinition(paneID: id), !agent.resumeArguments.isEmpty {
-                        Button(L("Resume")) { Task { await model.restartAgent(paneID: id, resume: true) } }
-                            .help(L("Start %@ again, continuing its last conversation here", agent.name))
-                            .accessibilityLabel(L("Resume %@", agent.name))
+                    if terminal.sessionState == .exited || terminal.sessionState == .failed, let agent = model.agentDefinition(paneID: id),
+                        !model.agentResumeFailures.contains(id)
+                    {
+                        // FR-AR05: this pane's own conversation when one is recorded, else the agent's last.
+                        if model.resumableConversation(paneID: id) != nil {
+                            Button(L("Resume Conversation")) { Task { await model.resumeAgentConversation(paneID: id) } }
+                                .help(L("Start %@ again, continuing this pane’s conversation", agent.name))
+                                .accessibilityLabel(L("Resume %@ conversation", agent.name))
+                        } else if !agent.resumeArguments.isEmpty {
+                            Button(L("Resume Last Conversation")) { Task { await model.restartAgent(paneID: id, resume: true) } }
+                                .help(L("Start %@ again, continuing its last conversation here", agent.name))
+                                .accessibilityLabel(L("Resume %@ last conversation", agent.name))
+                        }
                     }
                     if terminal.sessionState == .exited || terminal.sessionState == .failed {
                         // Saved-host panes reconnect only when the user asks; there is no retry timer.
@@ -174,13 +183,34 @@ struct PaneTreeView: View {
                     background: model.terminalBackground, dim: focusStyle.dim, opacity: model.effectiveBackgroundOpacity
                 )
                 .overlay {
-                    if terminal.sessionState == .stopped {
+                    if model.agentResumeFailures.contains(id), let agent = model.agentDefinition(paneID: id), terminal.sessionState != .stopped {
+                        // FR-AR06: nothing restarts by itself; the recorded conversation stays until one of these is chosen.
+                        VStack(spacing: 8) {
+                            Text(L("Couldn’t resume that conversation")).font(.callout.weight(.semibold))
+                                .foregroundStyle(Color(themeRGB: model.effectiveTheme.terminal.foreground))
+                            HStack(spacing: 8) {
+                                if !agent.resumeArguments.isEmpty {
+                                    Button(L("Resume Last Conversation")) { Task { await model.restartAgent(paneID: id, resume: true) } }
+                                        .accessibilityLabel(L("Resume %@ last conversation", agent.name))
+                                }
+                                Button(L("Start New")) { Task { await model.restartAgent(paneID: id, resume: false) } }.buttonStyle(.borderedProminent)
+                                    .accessibilityLabel(L("Start new %@ conversation", agent.name))
+                            }
+                        }
+                        .padding(14).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityElement(children: .contain)
+                    } else if terminal.sessionState == .stopped {
                         VStack(spacing: 8) {
                             if let agent = model.agentDefinition(paneID: id) {
                                 // FR-AG06: a restored agent pane starts fresh unless asked to continue; nothing is replayed.
                                 Button(L("Start %@", agent.name)) { Task { await model.restartAgent(paneID: id, resume: false) } }.buttonStyle(.borderedProminent)
-                                if !agent.resumeArguments.isEmpty {
+                                if model.resumableConversation(paneID: id) != nil {
+                                    // FR-AR05: this pane's own conversation, not the folder's newest.
+                                    Button(L("Resume Conversation")) { Task { await model.resumeAgentConversation(paneID: id) } }
+                                        .accessibilityLabel(L("Resume %@ conversation", agent.name))
+                                } else if !agent.resumeArguments.isEmpty {
                                     Button(L("Resume Last Conversation")) { Task { await model.restartAgent(paneID: id, resume: true) } }
+                                        .accessibilityLabel(L("Resume %@ last conversation", agent.name))
                                 }
                             } else if model.unconfiguredPaneIDs.contains(id) {
                                 Text(L("Custom process needs fresh configuration.")).font(.caption).foregroundStyle(Color(themeRGB: model.effectiveTheme.terminal.foreground))

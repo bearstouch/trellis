@@ -227,20 +227,21 @@ extension AppWorkspaceModel {
         await configureAgent(paneID: paneID, launch: launch)
     }
 
-    /// FR-AG17: an agent is starting, running or typed in one of the tab's panes.
-    public func agentRunning(inTab tabID: UUID) -> Bool {
-        (snapshot.tabs[tabID]?.root.paneIDs ?? []).contains { id in
-            guard let state = terminals[id]?.sessionState, [.starting, .running, .closing].contains(state) else { return false }
-            return agentLaunch(paneID: id) != nil || detectedAgent(paneID: id) != nil
-        }
+    /// An agent is starting, running or typed in the pane.
+    public func agentRunning(paneID: UUID) -> Bool {
+        guard let state = terminals[paneID]?.sessionState, [.starting, .running, .closing].contains(state) else { return false }
+        return agentLaunch(paneID: paneID) != nil || detectedAgent(paneID: paneID) != nil
     }
 
+    /// FR-AG17: an agent is starting, running or typed in one of the tab's panes.
+    public func agentRunning(inTab tabID: UUID) -> Bool { (snapshot.tabs[tabID]?.root.paneIDs ?? []).contains(where: agentRunning(paneID:)) }
+
     /// FR-AG17: the pane gives its session to the agent. A running shell is ended only while it waits at an authenticated
-    /// prompt, so no command is cut off, only in a tab without an agent, and only after the user confirms, since its marks
-    /// don't report background or stopped jobs. Nothing is forced.
+    /// prompt, so no command is cut off, never while the pane itself runs an agent (another split may), and only after the
+    /// user confirms, since its marks don't report background or stopped jobs. Nothing is forced.
     private func clearPaneForAgent(_ paneID: UUID, agentName: String) async -> Bool {
-        guard let pane = snapshot.panes[paneID], let terminal = terminals[paneID], !agentRunning(inTab: pane.tabID) else {
-            errorMessage = L("An agent is already running in this tab. Open the agent in a new tab or a split.")
+        guard let terminal = terminals[paneID], !agentRunning(paneID: paneID) else {
+            errorMessage = L("An agent is already running in this pane. Open the agent in a new tab or a split.")
             return false
         }
         switch terminal.sessionState {
@@ -248,7 +249,7 @@ extension AppWorkspaceModel {
         case .exited, .failed: break
         case .running:
             func idle() -> Bool {
-                guard terminals[paneID] === terminal, terminal.sessionState == .running, !isClosing(paneID: paneID), !agentRunning(inTab: pane.tabID),
+                guard terminals[paneID] === terminal, terminal.sessionState == .running, !isClosing(paneID: paneID), !agentRunning(paneID: paneID),
                     let state = shellStates[paneID]
                 else { return false }
                 return state.origin == .authenticated && !state.commandRunning && !terminal.isReplaying && taskRuns[paneID]?.isActive != true
@@ -275,12 +276,19 @@ extension AppWorkspaceModel {
         return terminals[paneID]?.sessionState == .stopped
     }
 
-    /// Restart or Resume (FR-AG06): a new session in the same pane; `resume` continues the agent's last conversation.
-    public func restartAgent(paneID: UUID, resume: Bool) async {
+    /// Restart or Resume (FR-AG06): a new session in the same pane; `resume` continues the agent's last conversation, and
+    /// `conversation` the pane's own when it has one (FR-AR05). `automatic`: started by FR-AR09, not by the user.
+    public func restartAgent(paneID: UUID, resume: Bool, conversation: Bool = false, automatic: Bool = false) async {
         guard var launch = agentLaunch(paneID: paneID), let terminal = terminals[paneID] else { return }
         launch.resume = resume
+        launch.conversation = conversation ? resumableConversation(paneID: paneID) : nil
+        // Choosing any start answers the FR-AR06 fallback; resuming by hand lets FR-AR09 try this pane again.
+        agentResumeFailures.remove(paneID)
+        conversationResumes.removeValue(forKey: paneID)
+        if !automatic, launch.conversation != nil { setAutoResumeBlocked(paneID: paneID, false) }
         if terminal.sessionState == .exited || terminal.sessionState == .failed { await restartPane(paneID, startSession: false) }
         guard terminals[paneID]?.sessionState == .stopped, !isClosing(paneID: paneID) else { return }
+        if launch.conversation != nil { conversationResumes[paneID] = ConversationResume(startedAt: activityNow(), automatic: automatic) }
         await configureAgent(paneID: paneID, launch: launch)
     }
 
@@ -289,6 +297,7 @@ extension AppWorkspaceModel {
             publish(try await service.execute(.configureStoppedSession(paneID: paneID, launch: .agent(launch))).snapshot)
         } catch {
             errorMessage = L("The agent pane could not be prepared.")
+            cancelConversationResume(paneID: paneID)
             return
         }
         await start(paneID: paneID)
@@ -345,7 +354,7 @@ extension AppWorkspaceModel {
             }
         }
         let command = AgentCommand(
-            definition: definition, resume: agent.resume, hookHelper: hook == nil ? nil : sessionBroker?.hookHelperPath,
+            definition: definition, resume: agent.resume, conversation: agent.conversation, hookHelper: hook == nil ? nil : sessionBroker?.hookHelperPath,
             integrationFile: Self.bundledIntegrationFile(definition.integration))
         var line = command.line
         if agentInstallPanes.remove(paneID) != nil, let recipe = definition.install["darwin"] {
@@ -368,7 +377,7 @@ extension AppWorkspaceModel {
         remoteHostPlatforms[hostID] = info.os
         let hooks = definition.integration != .none
         let command = AgentCommand(
-            definition: definition, resume: agent.resume, hookHelper: hooks ? info.executable : nil,
+            definition: definition, resume: agent.resume, conversation: agent.conversation, hookHelper: hooks ? info.executable : nil,
             integrationFile: AgentCommand.integrationFileName(definition.integration).map { info.home + "/.trellis/agents/" + $0 },
             integrationFileSource: AgentCommand.integrationFileName(definition.integration).flatMap(AgentCatalog.bundledFile).flatMap { try? String(contentsOf: $0, encoding: .utf8) })
         var line = command.line
@@ -422,22 +431,33 @@ extension AppWorkspaceModel {
 
     func receiveAgentEvent(sessionID: UUID, event: String) {
         guard let pane = snapshot.panes.values.first(where: { $0.sessionID == sessionID }) else { return }
-        if let settings = AgentSettings(infoEvent: event) {
-            // FR-AG19: settings only decorate a state the hooks already set.
+        if event.hasPrefix(AgentHook.infoEvent + " ") {
+            // FR-AG19, FR-AR01: settings and the conversation only decorate a state the hooks already set. A datagram may
+            // carry both, and each part counts.
             guard agentStates[pane.id]?.hooked == true else { return }
-            applyAgentSignal(.settings(settings), paneID: pane.id)
+            if AgentConversationID.fromInfoEvent(event) != nil {
+                // Newer than the one a re-attach still holds for this session while the host's other panes resume; that
+                // one would replace it afterwards, and the helper never repeats this.
+                _ = terminals[pane.id]?.remoteTransport?.takeResumedAgentConversation()
+                recordAgentConversation(paneID: pane.id, event: event)
+            }
+            if let settings = AgentSettings(infoEvent: event), settings != AgentSettings() { applyAgentSignal(.settings(settings), paneID: pane.id) }
         } else if let event = AgentEvent(rawValue: event) {
             applyAgentSignal(.hook(event), paneID: pane.id)
+            if agentLaunch(paneID: pane.id) != nil { noteAgentHookArrived(paneID: pane.id) }
         }
     }
 
     /// A pane that adopted a kept session shows the last state and settings its hooks reported, without notifying again.
-    func restoreAgentState(paneID: UUID, event: String?, info: String? = nil) {
+    func restoreAgentState(paneID: UUID, event: String?, info: String? = nil, conversation: String? = nil) {
         guard let definition = agentDefinition(paneID: paneID) else { return }
         var reducer = AgentStateReducer(integration: definition.integration)
         if let event = event.flatMap(AgentEvent.init(rawValue:)) {
             reducer.apply(.hook(event), visible: true)
-            if let settings = info.flatMap(AgentSettings.init(infoEvent:)) { reducer.apply(.settings(settings), visible: true) }
+            for text in [info, conversation].compactMap({ $0 }) {
+                if let settings = AgentSettings(infoEvent: text), settings != AgentSettings() { reducer.apply(.settings(settings), visible: true) }
+            }
+            if let conversation { recordAgentConversation(paneID: paneID, event: conversation) }
         }
         agentStates[paneID] = reducer
     }
@@ -490,7 +510,8 @@ extension AppWorkspaceModel {
     }
 
     /// FR-AG12: exit 127 before any hook spoke means the agent isn't installed where it ran, so its installer is offered.
-    func agentSessionEnded(paneID: UUID, sessionID: UUID, code: Int32?, current: Bool) {
+    /// `stopped`: Trellis ended the session (close, stop, quit), so its exit status says nothing about the agent.
+    func agentSessionEnded(paneID: UUID, sessionID: UUID, code: Int32?, current: Bool, stopped: Bool = false) {
         let installed = agentInstalling.remove(sessionID) != nil
         for (nonce, id) in agentHookNonces where id == sessionID { agentHookNonces.removeValue(forKey: nonce) }
         guard current, let launch = snapshot.sessions[sessionID]?.launch.agent, let agent = agentCatalog.definition(launch.agentID) else {
@@ -500,6 +521,7 @@ extension AppWorkspaceModel {
         }
         let hooked = agentStates[paneID]?.hooked == true
         agentStates.removeValue(forKey: paneID)
+        noteConversationResumeEnded(paneID: paneID, code: code, hooked: hooked, stopped: stopped)
         guard code == AgentCommand.notInstalledStatus, !hooked else { return }
         if let host = launch.hostID { remoteMissingAgents[host, default: []].insert(agent.id) } else { agentAvailability[agent.id] = .missing }
         let installer = agentInstaller(agent, hostID: launch.hostID)

@@ -13,6 +13,8 @@ public enum ParamTypeV2: Sendable, Equatable {
     case integer(minimum: Int64? = nil, maximum: Int64? = nil)
     case number(minimum: Double? = nil, maximum: Double? = nil)
     case boolean
+    /// `true`, `false`, or one of `values` (`resume: "conversation"`, FR-AR10).
+    case booleanOr(values: [String])
     /// A JSON object the method validates itself (layout, project and theme documents).
     case object
     /// An object with declared fields (a launch descriptor, a placement), validated and described like top-level params.
