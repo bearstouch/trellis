@@ -95,6 +95,48 @@ final class SessionViewSizeTests: XCTestCase {
         XCTAssertEqual(terminal.native.getWindowSize().ws_col, 30, "refused calls change nothing")
     }
 
+    /// A size is held under an authentication: when the grant is narrowed, expires or is revoked the connection stays
+    /// open (the socket answers AUTH_REQUIRED), so the size is given back then, not when the client happens to leave.
+    @MainActor
+    func testASizeIsGivenBackWhenItsGrantIsNarrowedExpiredOrSignedInAgain() async throws {
+        let h = try Harness()
+        try await h.grant("full")
+        try await h.grant("iPad")
+        let (terminal, id) = try await runningSession(h)
+        defer { terminal.close() }
+        let own = terminal.native.getWindowSize()
+
+        // Narrowed: given back at once, as the app does on every narrowing edit.
+        _ = try await h.code("session.setViewSize", ["id": id, "size": size(40, 12)], as: "iPad")
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, 40)
+        let all = await h.grants.grants
+        var grant = try XCTUnwrap(all.first { $0.name == "iPad" })
+        var settings = grant.settings
+        settings.capabilities.remove(.sessionInput)
+        grant = try await h.grants.update(grant.id, to: settings, expectedRevision: grant.revision, confirmedWidening: false)
+        await h.handler.grantNarrowed(grant.id)
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, own.ws_col)
+        XCTAssertTrue(h.model.viewerSizes.isEmpty)
+        let stale = try await h.code("session.setViewSize", ["id": id, "size": size(40, 12)], as: "iPad")
+        XCTAssertEqual(stale, "AUTH_REQUIRED")
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, own.ws_col)
+
+        // Signing in again on the same connection starts without the size the earlier sign-in set.
+        _ = try await h.code("session.setViewSize", ["id": id, "size": size(44, 12)])
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, 44)
+        _ = try await h.reauthenticate("full")
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, own.ws_col)
+
+        // Expired: the next call is AUTH_REQUIRED and gives it back.
+        _ = try await h.code("session.setViewSize", ["id": id, "size": size(48, 12)])
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, 48)
+        h.clock.advance(7200)
+        let expired = try await h.code("session.get", ["id": id])
+        XCTAssertEqual(expired, "AUTH_REQUIRED")
+        XCTAssertEqual(terminal.native.getWindowSize().ws_col, own.ws_col)
+        XCTAssertNil(terminal.native.viewerGrid)
+    }
+
     /// On screen, the pane's container lays the terminal out at the viewer's grid from the top left and fills the pane again
     /// once it's given back.
     @MainActor
@@ -111,6 +153,57 @@ final class SessionViewSizeTests: XCTestCase {
         XCTAssertEqual(native.gridSize.columns, 40); XCTAssertEqual(native.gridSize.rows, 12)
         XCTAssertEqual(native.view.frame.minX, 0)
         XCTAssertEqual(native.view.frame.maxY, container.bounds.maxY, accuracy: 0.01, "top-aligned")
+        native.setViewerGrid(nil)
+        XCTAssertEqual(native.gridSize.columns, full.columns); XCTAssertEqual(native.gridSize.rows, full.rows)
+    }
+
+    /// A layout pass that changes nothing (every SwiftUI update asks for one) and the pane growing must not take the
+    /// terminal through the pane's full grid and back: each step would be a resize for the program and for the viewer.
+    @MainActor
+    func testLayoutUnderAViewersGridNeverResizesThroughThePanesGrid() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        let container = TerminalContainerView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        container.native = native
+        container.display(native.view, focused: false)
+        container.layoutSubtreeIfNeeded()
+        native.setViewerGrid(ViewerGrid(columns: 40, rows: 12, name: "iPhone"))
+        var resizes: [String] = []
+        native.onResized = { resizes.append("\($0)x\($1)") }
+        container.display(native.view, focused: false)
+        container.layoutSubtreeIfNeeded()
+        XCTAssertEqual(resizes, [], "an unchanged layout")
+        container.setFrameSize(NSSize(width: 1000, height: 700))
+        container.layoutSubtreeIfNeeded()
+        XCTAssertEqual(resizes, [], "a larger pane")
+        XCTAssertEqual(native.gridSize.columns, 40); XCTAssertEqual(native.gridSize.rows, 12)
+        XCTAssertEqual(native.view.frame.maxY, container.bounds.maxY, accuracy: 0.01)
+        // Another host taking the terminal over (its tab shown again) keeps the grid too.
+        let other = TerminalContainerView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        other.native = native
+        other.display(native.view, focused: false)
+        other.layoutSubtreeIfNeeded()
+        XCTAssertEqual(resizes, [], "shown in another host")
+        native.setViewerGrid(nil)
+        XCTAssertEqual(native.view.frame.size.width, other.bounds.width, "the pane is filled again")
+        XCTAssertGreaterThan(native.gridSize.columns, 60)
+    }
+
+    /// A grid set while the pane was shown and given back (or changed) after its tab was hidden: the terminal has no host
+    /// then, and still gets the pane's size back.
+    @MainActor
+    func testAGridSetOnScreenIsGivenBackOffScreen() throws {
+        _ = NSApplication.shared
+        let native = NativeTerminal()
+        let container = TerminalContainerView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        container.native = native
+        container.display(native.view, focused: false)
+        container.layoutSubtreeIfNeeded()
+        let full = native.gridSize
+        native.setViewerGrid(ViewerGrid(columns: 40, rows: 12, name: "iPhone"))
+        native.view.removeFromSuperview()
+        native.setViewerGrid(ViewerGrid(columns: 60, rows: 14, name: "iPhone"))
+        XCTAssertEqual(native.gridSize.columns, 60, "a wider grid (the phone rotated) isn't held to the earlier one"); XCTAssertEqual(native.gridSize.rows, 14)
         native.setViewerGrid(nil)
         XCTAssertEqual(native.gridSize.columns, full.columns); XCTAssertEqual(native.gridSize.rows, full.rows)
     }

@@ -26,7 +26,7 @@ Tokens never go on a command line. The CLI reads the token from standard input (
 | `session.start` | Start or restart a pane with its saved launch, a default shell or an approved host | `session.start` |
 | `session.execute` | Choose what runs: processes, directories, environment, commands; read launch details, folders and commands | `session.execute` |
 | `session.input` | Send any input to a session. **Equivalent to command execution in that pane.** | `session.input` |
-| `session.output.read` | Read the screen, scrollback and output stream | `session.output.read` |
+| `session.output.read` | Read the screen, scrollback and output stream; size a session for the caller's screen while it views it (`session.setViewSize`, which resizes the program's terminal for that time) | `session.output.read` |
 | `session.close` | Stop running sessions and close containers that hold them | `session.close` |
 | `agent.control` | Start, restart and resume managed agents | *(new)* |
 | `agent.respond` | Approve, reject or reply to an agent that needs input (`agent.respond` only) | *(new; was only possible with session.input)* |

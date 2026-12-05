@@ -231,7 +231,11 @@ final class MirrorController {
                 // Applied on the Mac before it answers, so the attach below is already at this size. A refusal leaves the
                 // Mac's size, which still shows (zoomed).
                 let size: LinkJSON = .object(["columns": .number(Double(grid.columns)), "rows": .number(Double(grid.rows))])
-                if (try? await session.call("session.setViewSize", ["id": .string(id), "size": size])) != nil { sizedSession = id }
+                if (try? await session.call("session.setViewSize", ["id": .string(id), "size": size])) != nil {
+                    // Closed, or on another session, while the Mac answered: `close` had nothing to give back yet, and
+                    // nothing here views this session, so it's given back now.
+                    if closed || id != sessionID { _ = try? await session.call("session.setViewSize", ["id": .string(id)]) } else { sizedSession = id }
+                }
                 guard mine == generation, id == sessionID else { return }
             }
             let mirror = try await session.call("session.attachMirror", ["id": .string(id)])

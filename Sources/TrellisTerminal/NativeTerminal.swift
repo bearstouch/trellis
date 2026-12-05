@@ -72,7 +72,8 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     @Published public private(set) var viewerGrid: ViewerGrid?
     /// **Use This Mac's Size** in the pane's strip.
     public var onUseAppSize: (() -> Void)?
-    /// The view's size before a viewer's grid was applied while it wasn't on screen, restored when it's given back.
+    /// The room the view has without a viewer's grid: its pane's at the last layout under one, or its own size before one
+    /// was applied off screen. A grid set or given back while no pane hosts the view is sized within it.
     private var frameBeforeViewer: NSSize?
     /// OSC 7501 reports and clears (FR-PS01, FR-PS02), never from replayed output; the query is answered here.
     public var onProgramStatus: ((ProgramStatusMessage) -> Void)?
@@ -224,12 +225,12 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
 
     /// Applies a viewer's grid now, so the PTY has the new size when this returns (FR-MC21). On screen the pane's container
     /// lays the view out at it; a pane on a tab that isn't shown has no container, so the view is sized here, never
-    /// larger than it was, and gets that size back when the grid is given back.
+    /// larger than its pane was, and gets that size back when the grid is given back.
     public func setViewerGrid(_ grid: ViewerGrid?) {
         guard grid != viewerGrid else { return }
         viewerGrid = grid
         if let container = terminalView.superview {
-            frameBeforeViewer = nil
+            if grid == nil { frameBeforeViewer = nil }
             container.needsLayout = true
             container.layoutSubtreeIfNeeded()
         } else if let size = viewerFrameSize(within: frameBeforeViewer ?? terminalView.frame.size) {
@@ -239,6 +240,14 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
             frameBeforeViewer = nil
             terminalView.setFrameSize(previous)
         }
+    }
+
+    /// `viewerFrameSize` for the pane hosting the view, which has `room` for it. The room is kept: the tab may be hidden
+    /// before the grid changes or is given back.
+    public func viewerFrameSize(inPane room: NSSize) -> NSSize? {
+        guard let size = viewerFrameSize(within: room) else { return nil }
+        if room.width > 0, room.height > 0 { frameBeforeViewer = room }
+        return size
     }
 
     /// The view size that holds the viewer's grid exactly, at most `room`; nil without a viewer grid.

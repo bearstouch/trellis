@@ -1052,6 +1052,8 @@ struct TrellisMain {
                     Task {
                         await events.grantEdited(edit.new, narrowed: edit.change.narrows)
                         guard edit.change.narrows else { return }
+                        // A view size (FR-MC21) set under the wider grant is given back, on the socket too.
+                        await handler.grantNarrowed(edit.new.id)
                         await mcp.closeSessions(grantID: edit.new.id)
                         // A phone reconnects at once and signs in under the narrower grant (MC-10).
                         link.closeConnections(await handler.connections(for: edit.new.id))

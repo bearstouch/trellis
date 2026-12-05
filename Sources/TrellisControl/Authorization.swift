@@ -161,7 +161,7 @@ public actor AuthorizingControlHandler: ControlHandler {
     public func connections(for grantID: UUID) -> Set<UUID> { Set(connections.filter { $0.value == grantID }.keys) }
 
     public func authenticate(_ params: JSONValue?, connectionID: UUID, peerUID: uid_t) async -> Result<(ControlIdentity, JSONValue), ControlError> {
-        connections.removeValue(forKey: connectionID)
+        await ended(connectionID)
         guard peerUID == geteuid() else { return .failure(.authenticationFailed) }
         await grants.ensureLoaded()
         guard !(await limiter.isLimited()) else { return .failure(.rateLimited) }
@@ -183,7 +183,7 @@ public actor AuthorizingControlHandler: ControlHandler {
     /// peer has no UID to check, so the token is the whole credential; grant
     /// lookup, expiry, revocation and scope are exactly as on the socket.
     public func authenticate(bearer token: String, connectionID: UUID) async -> Result<ControlIdentity, ControlError> {
-        connections.removeValue(forKey: connectionID)
+        await ended(connectionID)
         await grants.ensureLoaded()
         guard !(await networkLimiter.isLimited()) else { return .failure(.rateLimited) }
         guard (1...512).contains(token.utf8.count), let grant = await grants.activeGrant(token: token) else {
@@ -198,7 +198,7 @@ public actor AuthorizingControlHandler: ControlHandler {
     /// a Swift entry point for the link server only; the automation socket and MCP accept tokens and nothing else, so a
     /// local process can't present a device key there. Records when and over which path the device was seen.
     public func authenticate(deviceKey: Data, connectionID: UUID, path: DevicePath?) async -> Result<(ControlIdentity, JSONValue), ControlError> {
-        connections.removeValue(forKey: connectionID)
+        await ended(connectionID)
         await grants.ensureLoaded()
         guard let grant = await grants.activeGrant(deviceKey: deviceKey) else { return .failure(.authenticationFailed) }
         await grants.recordSeen(grant.id, path: path)
@@ -217,15 +217,28 @@ public actor AuthorizingControlHandler: ControlHandler {
 
     public func dispatch(_ method: String, params: JSONValue?, identity: ControlIdentity) async -> Result<JSONValue, ControlError> {
         guard let grantID = identity.grantID, let grant = await grants.activeGrant(id: grantID) else {
-            connections.removeValue(forKey: identity.connectionID)
+            await ended(identity.connectionID)
             return .failure(.api(.authRequired, "This grant expired or was revoked. Authenticate again with a valid grant."))
         }
         // An edit that narrowed the grant ends this authentication, so the client re-reads what it may do.
         if let revision = identity.grantRevision, revision < grant.reauthenticateBelow {
-            connections.removeValue(forKey: identity.connectionID)
+            await ended(identity.connectionID)
             return .failure(.api(.authRequired, "This grant was changed. Authenticate again to read what it allows."))
         }
         return await dispatcher.dispatch(method, params: params, grant: grant, identity: identity)
+    }
+
+    /// The connection's authentication is over (it signs in again, or its grant expired, was revoked or was narrowed):
+    /// what it held under that grant, a view size (FR-MC21), is given back though the connection stays open.
+    private func ended(_ connectionID: UUID) async {
+        guard connections.removeValue(forKey: connectionID) != nil else { return }
+        await domain.connectionClosed(connectionID)
+    }
+
+    /// A narrowing edit: the grant's connections stay open until their next call is AUTH_REQUIRED, which may be never, so
+    /// what they hold is given back now.
+    public func grantNarrowed(_ grantID: UUID) async {
+        for connection in connections(for: grantID) { await domain.connectionClosed(connection) }
     }
 
     public func disconnected(connectionID: UUID) async {

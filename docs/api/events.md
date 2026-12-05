@@ -103,8 +103,8 @@ The journal behind `stream` is an in-memory ring with a global budget of **8 MiB
 
 `session.setViewSize {id, size: {columns, rows}}` (FR-MC21, needs session.output.read, and for a remote workspace session its host in scope) asks the app to give the session that grid while the caller views it, so a small screen shows text at a readable size instead of shrinking the app's grid. The app's terminal for the session then uses at most that many columns and rows: fewer when its pane is smaller, never more. The rest of the pane is left empty, and a strip at the top of the pane names the grant that sized it, with **Use This Mac's Size**. The result gives the grid the session has now (`columns`, `rows`) and `sizedFor`: `"you"`, `"another"` (another connection's size applies, which is never named), or `null` (the app's own size).
 
-- The program sees an ordinary resize (`SIGWINCH`), and `session.resized` reports it, as for any resize in the app.
-- A size lasts while the connection that set it is open: closing the connection, or calling again without `size`, gives it back. With several, the latest call's applies, and the one before it applies again when it's given back.
+- The program sees an ordinary resize (`SIGWINCH`), and `session.resized` reports it, as for any resize in the app. While the size applies the app's window and pane can change without another resize, unless the pane becomes smaller than the size.
+- A size lasts while the connection that set it is open and signed in: closing the connection, or calling again without `size`, gives it back. So does the end of its authentication while the connection stays open: the grant was narrowed (at once), it expired or was revoked (`AUTH_REQUIRED` on the next call at the latest), or the connection signed in again. With several, the latest call's applies, and the one before it applies again when it's given back.
 - **Use This Mac's Size** in the app gives back every size set for that session; a later call sets one again. A session that ends drops its sizes; its restarted session starts at the app's size.
 - It is not saved: a size never outlives the connection or the app.
 
