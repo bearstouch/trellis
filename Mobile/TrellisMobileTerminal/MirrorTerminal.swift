@@ -15,7 +15,7 @@ public final class MirrorFeed {
     public var typingAllowed = false {
         didSet {
             view?.typingAllowed = typingAllowed
-            if !typingAllowed { view?.resignFirstResponder() }
+            if !typingAllowed { _ = view?.resignFirstResponder() }
         }
     }
     fileprivate weak var view: MirrorTerminalView?
