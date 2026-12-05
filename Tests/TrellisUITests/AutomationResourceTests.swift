@@ -68,6 +68,12 @@ final class Harness {
         sessions[name] = nil
     }
 
+    /// Closes the named grant's connection, as a client going away does; the next call connects again.
+    func disconnect(_ name: String) async {
+        await sessions[name]?.connectionClosed()
+        sessions[name] = nil
+    }
+
     /// Fresh handler state (same grants), as after an app relaunch.
     func restartInstance() {
         handler = AuthorizingControlHandler(

@@ -16,7 +16,7 @@ trellis --version
 ```
 
 - `trellis --help` (or `-h`, or `trellis help`) lists the nouns, options and exit codes. `trellis <noun> --help` lists a noun's verbs, and `trellis <noun> <verb> --help` gives that command's synopsis and options.
-- Each command calls one [method](methods.md). Its help is generated from the method catalog: the summary, the method it calls, what the call needs (capabilities and scope) and the errors it can return. Only the synopsis and the flag texts are the CLI's own, and a test checks every catalog method has a command (`events.unsubscribe` is the one exception: a subscription ends with the CLI's connection).
+- Each command calls one [method](methods.md). Its help is generated from the method catalog: the summary, the method it calls, what the call needs (capabilities and scope) and the errors it can return. Only the synopsis and the flag texts are the CLI's own, and a test checks every catalog method has a command (the exceptions are `events.unsubscribe`, since a subscription ends with the CLI's connection, and `session.setViewSize`, since a size is given back when the connection that set it closes).
 - Help and `--version` (or `-V`) print to stdout and exit with 0. They need no running app or credentials, never read standard input, and are plain ASCII text of at most 80 columns.
 - An argument error prints the message and a `Try 'trellis … --help'` line to stderr, naming the narrowest help that applies, and exits with 2. Running `trellis` with no arguments is an argument error. A flag a command can't run without is checked before anything is sent.
 - A value that follows an option is always that option's value, so `--command --help` passes the text `--help`.

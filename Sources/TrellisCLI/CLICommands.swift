@@ -159,7 +159,10 @@ enum CLICommands {
     ]
 
     /// Catalog methods no CLI command calls, with why.
-    static let uncovered: [String: String] = ["events.unsubscribe": "a subscription ends with the CLI's connection"]
+    static let uncovered: [String: String] = [
+        "events.unsubscribe": "a subscription ends with the CLI's connection",
+        "session.setViewSize": "a view size is given back when the connection that set it closes"
+    ]
 
     /// Commands and flags from protocol 1, refused with what replaced them rather than as unknown words.
     static let removedNouns: [String: String] = ["window": "The window noun was removed; use space."]

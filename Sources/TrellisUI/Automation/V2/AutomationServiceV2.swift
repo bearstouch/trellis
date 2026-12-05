@@ -22,6 +22,7 @@ public final class AutomationServiceV2: ControlDomainV2, @unchecked Sendable {
     public func revision(of subject: RevisionSubjectV2) async -> UInt64? { await currentRevision(subject) }
 
     public func perform(_ call: CallV2) async -> Result<JSONValue, ControlError> { await performOnMain(call) }
+    public func connectionClosed(_ connectionID: UUID) async { await MainActor.run { model.releaseViewSizes(connectionID: connectionID) } }
 
     @MainActor private func performOnMain(_ call: CallV2) async -> Result<JSONValue, ControlError> {
         do {

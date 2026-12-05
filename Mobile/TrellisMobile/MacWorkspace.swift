@@ -151,10 +151,23 @@ final class MirrorController {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var pending: [UInt8] = []
     @ObservationIgnored private var sending = false
+    /// FR-MC21: ask the Mac for the phone's grid before the next attach. Set on opening, reconnecting (the Mac gave the
+    /// old connection's size back), a width change and **Fit to Screen**; not on every attach, so the Mac's **Use This
+    /// Mac's Size** holds until one of those.
+    @ObservationIgnored private var wantsSize = true
+    /// The session this phone's size was set for, to give back on close.
+    @ObservationIgnored private var sizedSession: String?
 
     init(paneID: String, workspace: MacWorkspace) {
         self.paneID = paneID; self.workspace = workspace
         feed.onInput = { [weak self] bytes in self?.typed(bytes) }
+        feed.onFittingColumnsChanged = { [weak self] in self?.fitToScreen() }
+    }
+
+    /// Asks the Mac to give the session the phone's grid again, then attaches at it.
+    func fitToScreen() {
+        wantsSize = true
+        reattach()
     }
 
     private var session: (any MacConnection)? { workspace?.session }
@@ -169,6 +182,7 @@ final class MirrorController {
         generation += 1
         if let previous, let session { Task { _ = try? await session.call("events.unsubscribe", ["subscriptionId": .string(previous)]) } }
         guard id != nil else { phase = .ended; return }
+        wantsSize = true
         reattach()
     }
 
@@ -176,6 +190,7 @@ final class MirrorController {
     func reconnected() {
         // An attach under way may still answer from the old connection: its generation is over.
         subscriptionID = nil; generation += 1
+        wantsSize = true
         reattach()
     }
 
@@ -210,6 +225,14 @@ final class MirrorController {
                     return
                 }
                 subscriptionID = subscription
+            }
+            if wantsSize, let grid = feed.fittingGrid {
+                wantsSize = false
+                // Applied on the Mac before it answers, so the attach below is already at this size. A refusal leaves the
+                // Mac's size, which still shows (zoomed).
+                let size: LinkJSON = .object(["columns": .number(Double(grid.columns)), "rows": .number(Double(grid.rows))])
+                if (try? await session.call("session.setViewSize", ["id": .string(id), "size": size])) != nil { sizedSession = id }
+                guard mine == generation, id == sessionID else { return }
             }
             let mirror = try await session.call("session.attachMirror", ["id": .string(id)])
             guard mine == generation, id == sessionID else { return }
@@ -254,6 +277,9 @@ final class MirrorController {
     func close() {
         closed = true; attachAgain = false
         generation += 1
+        // Give the Mac its own size back (closing the connection would too).
+        if let sized = sizedSession, let session { Task { _ = try? await session.call("session.setViewSize", ["id": .string(sized)]) } }
+        sizedSession = nil
         if let subscriptionID, let session { Task { _ = try? await session.call("events.unsubscribe", ["subscriptionId": .string(subscriptionID)]) } }
         subscriptionID = nil
         splicer.reset()

@@ -2,8 +2,9 @@ import SwiftTerm
 import SwiftUI
 import UIKit
 
-/// Bytes for a mirrored session, fed into the terminal that shows it (FR-MC11, MC-12). The phone never resizes the session:
-/// the terminal keeps the Mac's columns and rows whatever the screen, and pinch, drag and double-tap only zoom and pan it.
+/// Bytes for a mirrored session, fed into the terminal that shows it (FR-MC11, MC-12). The terminal is always at the Mac's
+/// columns and rows; the phone asks the Mac for a grid that fits it (`fittingGrid`, FR-MC21), and pinch, drag and
+/// double-tap zoom and pan whatever the Mac gives.
 /// A mirror always starts from `session.attachMirror`'s repaint, never from buffered bytes. Nothing is written to disk.
 @MainActor
 public final class MirrorFeed {
@@ -20,6 +21,28 @@ public final class MirrorFeed {
     }
     fileprivate weak var view: MirrorTerminalView?
     fileprivate weak var host: MirrorHostView?
+    /// The phone's width now fits a different number of columns (shown first, rotated): ask the Mac again (FR-MC21).
+    public var onFittingColumnsChanged: (() -> Void)?
+    fileprivate var fittedColumns: Int?
+
+    /// The columns and rows that fit the terminal's area at the terminal's font, within `session.setViewSize`'s bounds;
+    /// nil before the terminal is laid out.
+    public var fittingGrid: (columns: Int, rows: Int)? {
+        guard let view, let host, host.bounds.width > 0, host.bounds.height > 0 else { return nil }
+        let grid = view.getOptimalFrameSize(), terminal = view.getTerminal()
+        guard terminal.cols > 0, terminal.rows > 0, grid.width > 0, grid.height > 0 else { return nil }
+        let cell = CGSize(width: grid.width / CGFloat(terminal.cols), height: grid.height / CGFloat(terminal.rows))
+        let columns = Int((host.bounds.width - host.adjustedContentInset.left - host.adjustedContentInset.right) / cell.width)
+        let rows = Int((host.bounds.height - host.adjustedContentInset.top - host.adjustedContentInset.bottom) / cell.height)
+        return (min(500, max(20, columns)), min(300, max(5, rows)))
+    }
+
+    /// Called as the host lays out: a change in the columns that fit is reported once.
+    fileprivate func hostLaidOut() {
+        guard let columns = fittingGrid?.columns, columns != fittedColumns else { return }
+        fittedColumns = columns
+        onFittingColumnsChanged?()
+    }
 
     public init(columns: Int, rows: Int) { self.columns = max(1, columns); self.rows = max(1, rows) }
 
@@ -58,6 +81,7 @@ public final class MirrorFeed {
 
     fileprivate func attach(_ view: MirrorTerminalView, host: MirrorHostView) {
         self.view = view; self.host = host
+        host.feed = self
         view.typingAllowed = typingAllowed
         view.onUserInput = { [weak self] bytes in
             guard let self, self.typingAllowed else { return }
@@ -119,8 +143,11 @@ public final class MirrorHostView: UIScrollView, UIScrollViewDelegate {
         setNeedsLayout()
     }
 
+    weak var feed: MirrorFeed?
+
     public override func layoutSubviews() {
         super.layoutSubviews()
+        feed?.hostLaidOut()
         guard !fitted, bounds.width > 0, terminal.frame.width > 0 else { return }
         fitted = true
         fitWidth()

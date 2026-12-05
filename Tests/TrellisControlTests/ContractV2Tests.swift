@@ -43,7 +43,7 @@ final class ContractV2Tests: XCTestCase {
                 "system.info", "grant.get", "workspace.get", "workspace.save", "space.list", "space.get", "space.create", "space.update", "space.reorder", "space.focus",
                 "space.close", "tab.list", "tab.get", "tab.create", "tab.update", "tab.duplicate", "tab.reorder", "tab.focus", "tab.close", "pane.list", "pane.get",
                 "pane.split", "pane.resize", "pane.focus", "pane.maximize", "pane.close", "session.get", "session.start", "session.restart", "session.stop",
-                "session.sendInput", "session.execute", "session.readOutput", "session.attachMirror", "agent.list", "agent.get", "agent.runs", "agent.start", "agent.restart", "agent.respond",
+                "session.sendInput", "session.execute", "session.readOutput", "session.attachMirror", "session.setViewSize", "agent.list", "agent.get", "agent.runs", "agent.start", "agent.restart", "agent.respond",
                 "agent.install", "host.list", "host.get", "host.create", "host.update", "host.delete", "host.connect", "remote.open", "remote.status",
                 "remote.reconnect", "remote.helper.install", "remote.helper.remove", "project.list", "project.get", "project.create", "project.update",
                 "project.delete", "project.capture", "project.check", "project.launch", "task.list", "task.get", "task.run", "task.stop", "layout.validate",

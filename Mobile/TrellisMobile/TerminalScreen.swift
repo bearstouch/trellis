@@ -2,7 +2,7 @@ import SwiftUI
 import TrellisLink
 import TrellisMobileTerminal
 
-/// **Terminal** (MC-12 to MC-16): a live mirror of the pane at the Mac's size. A split tab shows its panes in a strip, and
+/// **Terminal** (MC-12 to MC-16): a live mirror of the pane, sized for the phone while it's open here (FR-MC21). A split tab shows its panes in a strip, and
 /// the title's menu switches to another tab of the space. An agent pane adds the agent bar; **Type into sessions** adds the
 /// key bar and the composer. Without either, it is read-only. While the Mac isn't live, nothing can be sent.
 struct TerminalScreen: View {
@@ -40,6 +40,13 @@ struct TerminalScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { TitleMenu(macID: macID, tab: tab, spaces: spaces) }
+            if let mirror, permissions.viewOutput {
+                // FR-MC21: after the Mac took its size back, give the session the phone's grid again.
+                ToolbarItem(placement: .primaryAction) {
+                    Button { mirror.fitToScreen() } label: { Label("Fit to Screen", systemImage: "arrow.down.right.and.arrow.up.left") }
+                        .disabled(!live || mirror.phase == .ended)
+                }
+            }
         }
         .task(id: paneID) {
             guard let workspace, mirror == nil else { return }

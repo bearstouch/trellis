@@ -95,9 +95,18 @@ The journal behind `stream` is an in-memory ring with a global budget of **8 MiB
 
 - The repaint is generated from the app's own terminal, not replayed from the journal, so a screen a full-screen program drew long ago is still exact. The repaint and the cursor are read at one moment on the main thread, where output is parsed and journaled together, so no byte is missing or drawn twice.
 - Over [mobile connect](../features/mobile-connect.md#on-the-connection) the link paces a mirror's output and the phone acknowledges it with `link.outputAck`, a link-level notification that never reaches protocol 2; the socket and MCP are unchanged.
-- Attaching changes nothing: not the session's size, not its PTY, not the session broker's client. When the app's terminal is resized, a `session.resized` event (the `session` topic) gives the new `columns` and `rows`: attach again.
+- Attaching changes nothing: not the session's size, not its PTY, not the session broker's client. When the app's terminal is resized, a `session.resized` event (the `session` topic) gives the new `columns` and `rows`: attach again. A client that wants the session at its own size asks for it with `session.setViewSize` (below).
 - The cursor follows the `stream` rules: a gap means output was evicted (attach again), and after an app restart it's `INVALID_CURSOR` (attach again).
 - Not restored: character sets (line drawing), tab stops, OSC 8 hyperlinks, inline images, the window title and the cursor's shape. Programs redraw them as they need them.
+
+### Sizing a session for a viewer
+
+`session.setViewSize {id, size: {columns, rows}}` (FR-MC21, needs session.output.read, and for a remote workspace session its host in scope) asks the app to give the session that grid while the caller views it, so a small screen shows text at a readable size instead of shrinking the app's grid. The app's terminal for the session then uses at most that many columns and rows: fewer when its pane is smaller, never more. The rest of the pane is left empty, and a strip at the top of the pane names the grant that sized it, with **Use This Mac's Size**. The result gives the grid the session has now (`columns`, `rows`) and `sizedFor`: `"you"`, `"another"` (another connection's size applies, which is never named), or `null` (the app's own size).
+
+- The program sees an ordinary resize (`SIGWINCH`), and `session.resized` reports it, as for any resize in the app.
+- A size lasts while the connection that set it is open: closing the connection, or calling again without `size`, gives it back. With several, the latest call's applies, and the one before it applies again when it's given back.
+- **Use This Mac's Size** in the app gives back every size set for that session; a later call sets one again. A session that ends drops its sizes; its restarted session starts at the app's size.
+- It is not saved: a size never outlives the connection or the app.
 
 Subscriptions and polls aren't a lossless audit log. A correct client detects gaps and resynchronizes (`workspace.get`, then poll or read from there), and never assumes it has seen the complete history (FR-A05).
 

@@ -64,6 +64,7 @@ extension AutomationServiceV2 {
             return try await executeAndWait(id, data, timeoutMs: try wait.optionalInteger("timeoutMs") ?? 30_000)
         case "session.readOutput": return try readOutput(call)
         case "session.attachMirror": return try attachMirror(call)
+        case "session.setViewSize": return try setViewSize(call)
         default: throw ControlError.methodNotFound
         }
     }
@@ -277,6 +278,22 @@ extension AutomationServiceV2 {
             "modes": .string(snapshot.modes.base64EncodedString()), "scrollbackTruncated": .bool(snapshot.scrollbackTruncated),
             "cursor": .string(OutputCursor(instanceID: instanceID, sessionID: sessionID, offset: offset).token), "capturedAt": .string(ConventionsV2.timestamp(Date()))
         ])
+    }
+
+    /// FR-MC21: the caller's grid while its connection views the session, applied before this returns, so the result and
+    /// an attach right after it have the new size. Another client's size is never named, only that it is someone else's.
+    @MainActor private func setViewSize(_ call: CallV2) throws -> JSONValue {
+        let sessionID = try call.params.uuid("id")
+        guard model.terminals.values.contains(where: { $0.sessionID == sessionID }) else { throw Self.notFound }
+        try requireRemoteHostAccess(sessionID, call)
+        let size = try call.params.optionalObject("size")
+        let columns = try size?.optionalInteger("columns").map(Int.init), rows = try size?.optionalInteger("rows").map(Int.init)
+        let connection = call.identity.connectionID
+        guard let result = model.setViewSize(sessionID: sessionID, connectionID: connection, name: call.access.grant.name, columns: columns, rows: rows) else {
+            throw Self.notFound
+        }
+        let sizedFor: JSONValue = result.sizedFor.map { .string($0.connectionID == connection ? "you" : "another") } ?? .null
+        return .object(["columns": .number(Double(result.columns)), "rows": .number(Double(result.rows)), "sizedFor": sizedFor])
     }
 
     /// Screen and scrollback are plain-text snapshots; stream returns exact raw PTY bytes from the bounded journal with a

@@ -447,6 +447,8 @@ public final class AppWorkspaceModel: ObservableObject {
     }
     /// When each pane's agent entered its current state (an agent run's `since`); runtime only.
     var agentStateSince: [UUID: Date] = [:]
+    /// FR-MC21: each session's viewer sizes, oldest first; the last applies. Never saved.
+    var viewerSizes: [UUID: [ViewerSize]] = [:]
     /// Keeps the Mac awake while an agent works, when asked (MC-24); injected so tests see each begin and end.
     public var keepAwake = KeepAwake()
     /// FR-AG07: whether each agent is on this Mac's login PATH, by agent ID; only ever from a check.
@@ -1831,6 +1833,10 @@ public final class AppWorkspaceModel: ObservableObject {
         terminal.onProgress = { [weak self, weak terminal] report in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.applyProgress(report, paneID: pane.id)
+        }
+        terminal.onUseAppSize = { [weak self, weak terminal] in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.useAppSize(sessionID: terminal.sessionID)
         }
         terminal.onResized = { [weak self, weak terminal] columns, rows in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }

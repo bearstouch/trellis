@@ -52,6 +52,7 @@ struct SearchableTerminalSurface: View {
             // Keyed by terminal: a reused surface (another tab of the same shape) must not keep the previous
             // pane's field, whose coordinator would type into, search and close that pane instead.
             if terminal.searchVisible { TerminalSearchBar(terminal: terminal).id(ObjectIdentifier(terminal)) }
+            if let grid = terminal.viewerGrid { ViewerSizeStrip(grid: grid) { terminal.onUseAppSize?() } }
             // Opening/selecting a pane with an active find field must not let
             // the native terminal host steal that field's first responder.
             NativeTerminalSurface(terminal: terminal, isFocused: isFocused && !terminal.searchVisible)
@@ -135,5 +136,22 @@ private struct PaneSearchField: NSViewRepresentable {
                 if window.makeFirstResponder(self) { self.pendingFocus = false }
             }
         }
+    }
+}
+
+/// FR-MC21: the pane is at a viewer's grid (a phone's); the button gives it back its own size.
+private struct ViewerSizeStrip: View {
+    let grid: ViewerGrid
+    let useAppSize: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "iphone").accessibilityHidden(true)
+            Text(L("Sized for %1$@ (%2$d × %3$d)", grid.name, grid.columns, grid.rows)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button(L("Use This Mac's Size"), action: useAppSize).controlSize(.small)
+        }
+        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityElement(children: .contain)
     }
 }

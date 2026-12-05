@@ -82,6 +82,12 @@ public protocol ControlDomainV2: Sendable {
     /// The current revision of what an `expectedRevision` names; nil when it doesn't exist.
     func revision(of subject: RevisionSubjectV2) async -> UInt64?
     func perform(_ call: CallV2) async -> Result<JSONValue, ControlError>
+    /// A connection closed: what it held only while open (a view size, FR-MC21) is given back.
+    func connectionClosed(_ connectionID: UUID) async
+}
+
+extension ControlDomainV2 {
+    public func connectionClosed(_ connectionID: UUID) async {}
 }
 
 /// Protocol 2 results built from TrellisControl's own facts.

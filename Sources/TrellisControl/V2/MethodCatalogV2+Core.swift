@@ -224,7 +224,22 @@ extension MethodCatalogV2 {
         MethodSpecV2(
             "session.attachMirror",
             "Mirror a session: its size, a repaint of the app's current screen with up to 256 KB of scrollback, the modes to restore after it, and the stream cursor taken with them.",
-            params: [id("session")], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")])
+            params: [id("session")], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")]),
+        MethodSpecV2(
+            "session.setViewSize",
+            "Give a session this grid while this connection views it (at most its pane's size in the app), or without size give it back.",
+            params: [
+                id("session"),
+                ParamV2(
+                    "size",
+                    .structure(
+                        ObjectSchemaV2([
+                            ParamV2("columns", .integer(minimum: 20, maximum: 500), required: true, "Columns, 20–500."),
+                            ParamV2("rows", .integer(minimum: 5, maximum: 300), required: true, "Rows, 5–300.")
+                        ])), "The viewer's grid; omit to give the session back its app size.")
+            ], capabilities: [.sessionOutputRead], resources: [ResourceRuleV2(.session, "id")],
+            effect: .mutating(revision: .exempt(reason: "A view size belongs to the caller's connection and changes no saved resource.")),
+            errors: [.invalidState])
     ]
 
     /// The longest `session.execute` wait: the socket answers it out of order, so it holds no other call up.

@@ -85,6 +85,10 @@ public actor DemoMac: MacConnection {
             return .object(["subscriptionId": .string("demo-\(subscriptions)")])
         case "events.unsubscribe": return .object([:])
         case "session.attachMirror": return try attach(params)
+        // The demo's sessions are scripted at one width: they keep it (FR-MC21's answer for the app's own size).
+        case "session.setViewSize":
+            _ = try session(params, key: "id")
+            return .object(["columns": .number(Double(Self.columns)), "rows": .number(24), "sizedFor": .null])
         case "session.sendInput": return try input(params)
         case "agent.respond": return try respond(params)
         default: throw .server(code: "METHOD_NOT_FOUND", message: "The demo doesn't do \(method).")

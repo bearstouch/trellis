@@ -145,6 +145,7 @@ public actor AuthorizingControlHandler: ControlHandler {
     private let networkLimiter: AuthenticationRateLimiter
     private let events: EventHubV2?
     private let dispatcher: DispatcherV2
+    private let domain: any ControlDomainV2
     private var connections: [UUID: UUID] = [:]
 
     public init(
@@ -152,6 +153,7 @@ public actor AuthorizingControlHandler: ControlHandler {
         networkLimiter: AuthenticationRateLimiter = AuthenticationRateLimiter(), idempotency: IdempotencyCache = IdempotencyCache(), events: EventHubV2? = nil
     ) {
         self.grants = grants; self.limiter = limiter; self.networkLimiter = networkLimiter; self.events = events
+        self.domain = domain
         dispatcher = DispatcherV2(domain: domain, idempotency: idempotency, ledger: grants.createdSpaceLedger, events: events)
     }
 
@@ -229,5 +231,6 @@ public actor AuthorizingControlHandler: ControlHandler {
     public func disconnected(connectionID: UUID) async {
         connections.removeValue(forKey: connectionID)
         await events?.removeConnection(connectionID)
+        await domain.connectionClosed(connectionID)
     }
 }

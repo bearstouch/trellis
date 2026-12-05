@@ -90,6 +90,16 @@ final class DemoMacTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix(DemoMac.prompt))
     }
 
+    /// FR-MC21: the demo's scripted sessions keep their width; asking for the phone's grid answers so, as a Mac would.
+    func testTheDemoKeepsItsOwnSizeWhenAskedForThePhones() async throws {
+        let (demo, _) = await demo()
+        let size: LinkJSON = .object(["columns": .number(40), "rows": .number(12)])
+        let answer = try await demo.call("session.setViewSize", ["id": .string(DemoMac.zsh.uuidString), "size": size])
+        let attached = try await demo.call("session.attachMirror", ["id": .string(DemoMac.zsh.uuidString)])
+        XCTAssertEqual(answer["columns"], attached["columns"])
+        XCTAssertEqual(answer["sizedFor"], .null)
+    }
+
     func testApproveWorksThenFinishes() async throws {
         let gate = Gate()
         let (demo, events) = await demo(gate)

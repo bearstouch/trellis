@@ -68,6 +68,12 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     public var onProgress: ((TerminalProgressReport) -> Void)?
     /// The grid's columns and rows changed (FR-MC11: a mirror on the phone attaches again at the new size).
     public var onResized: ((Int, Int) -> Void)?
+    /// FR-MC21: the grid a viewer (a phone) asked for, and who it is. While set, the pane shows at most this grid.
+    @Published public private(set) var viewerGrid: ViewerGrid?
+    /// **Use This Mac's Size** in the pane's strip.
+    public var onUseAppSize: (() -> Void)?
+    /// The view's size before a viewer's grid was applied while it wasn't on screen, restored when it's given back.
+    private var frameBeforeViewer: NSSize?
     /// OSC 7501 reports and clears (FR-PS01, FR-PS02), never from replayed output; the query is answered here.
     public var onProgramStatus: ((ProgramStatusMessage) -> Void)?
     /// A full reset (RIS) that wasn't replayed: the program's status records end with it (FR-PS03).
@@ -216,6 +222,37 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
         session.stop(signal: force ? SIGKILL : SIGHUP)
     }
 
+    /// Applies a viewer's grid now, so the PTY has the new size when this returns (FR-MC21). On screen the pane's container
+    /// lays the view out at it; a pane on a tab that isn't shown has no container, so the view is sized here, never
+    /// larger than it was, and gets that size back when the grid is given back.
+    public func setViewerGrid(_ grid: ViewerGrid?) {
+        guard grid != viewerGrid else { return }
+        viewerGrid = grid
+        if let container = terminalView.superview {
+            frameBeforeViewer = nil
+            container.needsLayout = true
+            container.layoutSubtreeIfNeeded()
+        } else if let size = viewerFrameSize(within: frameBeforeViewer ?? terminalView.frame.size) {
+            if frameBeforeViewer == nil { frameBeforeViewer = terminalView.frame.size }
+            terminalView.setFrameSize(size)
+        } else if let previous = frameBeforeViewer {
+            frameBeforeViewer = nil
+            terminalView.setFrameSize(previous)
+        }
+    }
+
+    /// The view size that holds the viewer's grid exactly, at most `room`; nil without a viewer grid.
+    public func viewerFrameSize(within room: NSSize) -> NSSize? {
+        guard let viewerGrid else { return nil }
+        let cell = terminalView.cellMetrics.size
+        guard cell.width > 0, cell.height > 0 else { return nil }
+        // The scroller's reserved width (none for an overlay scroller) sits beside the cells.
+        let reserved = max(0, terminalView.getOptimalFrameSize().width - cell.width * CGFloat(terminalView.getTerminal().cols))
+        // A thousandth of a point more keeps the division from rounding down to one cell fewer.
+        let width = reserved + cell.width * CGFloat(viewerGrid.columns) + 0.001, height = cell.height * CGFloat(viewerGrid.rows) + 0.001
+        return NSSize(width: min(width, room.width), height: min(height, room.height))
+    }
+
     public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         terminalView.scrollback.enforce(on: terminalView)
         if !applyingAppearance { invalidateSearchForOutput() }
@@ -313,6 +350,8 @@ public final class NativeTerminal: NSObject, ObservableObject, @preconcurrency T
     /// A repaint of this terminal for a mirror (FR-MC11). Reads the engine only: the size, the PTY and the screen are
     /// unchanged. Output is fed on the main actor, so a caller there sees the screen and the output journal at one moment.
     public func mirrorSnapshot() -> TerminalMirrorSnapshot { TerminalMirror.snapshot(of: terminalView.getTerminal()) }
+    /// The grid's columns and rows now.
+    public var gridSize: (columns: Int, rows: Int) { (terminalView.getTerminal().cols, terminalView.getTerminal().rows) }
 
     public var historyNotice: String {
         if terminalView.getTerminal().isCurrentBufferAlternate { return "Current screen only · No scrollback" }
@@ -783,4 +822,12 @@ extension TerminalProgressReport {
             }
         self.init(kind: kind, value: report.progress.map(Int.init))
     }
+}
+
+/// FR-MC21: a viewer's grid for a session, and the name of the grant that asked for it (shown on the pane).
+public struct ViewerGrid: Equatable, Sendable {
+    public let columns: Int
+    public let rows: Int
+    public let name: String
+    public init(columns: Int, rows: Int, name: String) { self.columns = columns; self.rows = rows; self.name = name }
 }
