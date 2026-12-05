@@ -128,6 +128,131 @@ final class AgentHookTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(BrokerEnvelope.self, from: JSONEncoder().encode(event)), event)
     }
 
+    // MARK: FR-AR01, FR-AR03: the conversation's identifier
+
+    func testConversationSentInItsOwnInfoDatagram() throws {
+        let directory = try ownerOnlyDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let path = directory + "/" + BrokerProtocol.agentSocketName
+        let queue = DispatchQueue(label: "agent-hook-conversation-test")
+        let received = Box()
+        let receiver = AgentHookReceiver(path: path, queue: queue) { _, event in received.append(event) }
+        try receiver.start()
+        defer { receiver.stop() }
+        let nonce = AgentHook.makeNonce()
+        let id = "019a3c2e-7b1d-7f00-8a2b-3c4d5e6f7a8b"
+        let notify = #"{"type":"agent-turn-complete","thread-id":"\#(id)","input-messages":["secret prompt"],"last-assistant-message":"secret reply"}"#
+        XCTAssertEqual(
+            AgentHook.main(
+                arguments: ["trellis-broker", "agent-hook", "done", notify], environment: [BrokerProtocol.agentSocketVariable: path, BrokerProtocol.agentNonceVariable: nonce]),
+            0)
+        let deadline = Date().addingTimeInterval(3)
+        while received.values.count < 2, Date() < deadline { usleep(10_000) }
+        queue.sync {}
+        XCTAssertEqual(received.values, ["done", "info conversation=\(id)"], "The state datagram is unchanged; the ID follows on its own")
+        XCTAssertFalse(received.values.joined().contains("secret"))
+        let datagram = try XCTUnwrap(AgentHook.encodeConversation(nonce: nonce, conversation: id))
+        XCTAssertEqual(String(decoding: datagram, as: UTF8.self), "TRELLIS-AGENT-1 \(nonce) info conversation=\(id)")
+        XCTAssertNil(AgentHook.encodeConversation(nonce: nonce, conversation: "../x"))
+    }
+
+    /// Claude Code names a session at SessionStart but writes its transcript with the first prompt: only a turn reports it.
+    func testConversationIsReportedOnlyFromATurn() {
+        XCTAssertEqual(AgentHook.conversationEvents, ["working", "needs-input", "done", "error"])
+        for event in ["start", "end", "info"] { XCTAssertFalse(AgentHook.conversationEvents.contains(event), event) }
+    }
+
+    /// One datagram may carry settings and the conversation: the broker keeps and forwards each part on its own.
+    func testCombinedInfoSplitsIntoSettingsAndConversation() {
+        XCTAssertTrue(AgentHook.splitInfo("info effort=high model=x conversation=c1") == ("info effort=high model=x", "info conversation=c1"))
+        XCTAssertTrue(AgentHook.splitInfo("info conversation=c1") == (nil, "info conversation=c1"))
+        XCTAssertTrue(AgentHook.splitInfo("info model=x") == ("info model=x", nil))
+        XCTAssertTrue(AgentHook.splitInfo("done") == (nil, nil))
+    }
+
+    /// The conversation has its own rate budget: settings repeated with every tool call never crowd it out.
+    func testConversationHasItsOwnRateBudget() throws {
+        let directory = try ownerOnlyDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let path = directory + "/" + BrokerProtocol.agentSocketName
+        let queue = DispatchQueue(label: "agent-hook-budget-test")
+        let received = Box()
+        let receiver = AgentHookReceiver(path: path, queue: queue) { _, event in received.append(event) }
+        try receiver.start()
+        defer { receiver.stop() }
+        let nonce = AgentHook.makeNonce()
+        // Linux queues only ~10 datagrams on a socket (net.unix.max_dgram_qlen): a full queue is retried at once, so the
+        // whole burst still lands within one second of the limiter's window.
+        func deliver(_ datagram: [UInt8]) {
+            let until = Date().addingTimeInterval(0.5)
+            while !AgentHook.send(datagram, to: path), Date() < until { usleep(500) }
+        }
+        let settings = try XCTUnwrap(AgentHook.encodeInfo(nonce: nonce, effort: "high", model: nil))
+        for _ in 0..<25 { deliver(settings) }
+        deliver(try XCTUnwrap(AgentHook.encodeConversation(nonce: nonce, conversation: "c1")))
+        let deadline = Date().addingTimeInterval(3)
+        while !received.values.contains("info conversation=c1"), Date() < deadline { usleep(10_000) }
+        queue.sync {}
+        XCTAssertEqual(received.values.filter { $0 == "info effort=high" }.count, 20, "Settings keep their limit")
+        XCTAssertTrue(received.values.contains("info conversation=c1"), "The conversation still arrives")
+    }
+
+    func testInfoDatagramAcceptsConversationAfterModel() {
+        let nonce = AgentHook.makeNonce()
+        let event = AgentHook.decode(Array("TRELLIS-AGENT-1 \(nonce) info effort=high model=claude-opus-5-5 conversation=abc-123".utf8))?.event
+        XCTAssertEqual(event, "info effort=high model=claude-opus-5-5 conversation=abc-123")
+        XCTAssertEqual(event.flatMap(AgentHook.conversation(inInfoEvent:)), "abc-123")
+        XCTAssertNil(AgentHook.conversation(inInfoEvent: "info model=claude-opus-5-5"))
+        XCTAssertNil(AgentHook.conversation(inInfoEvent: "done"))
+    }
+
+    func testConversationReadFromClaudeSessionIdOnly() {
+        func read(_ json: String) -> String? { AgentHook.conversation(from: Array(json.utf8)) }
+        XCTAssertEqual(
+            read(#"{"hook_event_name":"UserPromptSubmit","session_id":"5f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f","prompt":"secret","transcript_path":"/Users/me/.claude/x.jsonl"}"#), "5f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f")
+        XCTAssertNil(read(#"{"transcript_path":"/x/5f1c.jsonl","conversation":"abc","sessionId":"abc"}"#), "Only session_id is read")
+        XCTAssertNil(read(#"{"session_id":"../../etc"}"#), "An unsafe ID is dropped whole")
+        XCTAssertNil(read(#"{"session_id":42}"#))
+        let settings = AgentHook.settings(from: Array(#"{"session_id":"abc","model":"claude-opus-5-5"}"#.utf8))
+        XCTAssertEqual(settings?.model, "claude-opus-5-5", "The settings are read as before")
+    }
+
+    func testSubagentHookReportsNoConversation() {
+        XCTAssertNil(AgentHook.conversation(from: Array(#"{"session_id":"abc","agent_id":"sub-1","hook_event_name":"PreToolUse"}"#.utf8)))
+    }
+
+    func testCodexThreadIdReadFromNotifyArgument() {
+        XCTAssertEqual(AgentHook.codexConversation(from: #"{"type":"agent-turn-complete","thread-id":"ses_01JX9ABC","cwd":"/x"}"#), "ses_01JX9ABC")
+        XCTAssertNil(AgentHook.codexConversation(from: #"{"thread_id":"abc","session_id":"abc"}"#), "Only thread-id is read")
+        XCTAssertNil(AgentHook.codexConversation(from: #"{"thread-id":"-rf"}"#))
+        XCTAssertNil(AgentHook.codexConversation(from: "not json"))
+    }
+
+    func testOversizedNotifyArgumentIsNotRead() {
+        let padding = String(repeating: "x", count: AgentHook.parseLimit)
+        XCTAssertNil(AgentHook.codexConversation(from: #"{"thread-id":"abc","last-assistant-message":"\#(padding)"}"#))
+    }
+
+    /// A receiver from before FR-AR01 accepted only `effort=` and `model=` fields: it drops the ID's datagram whole.
+    func testOldDecoderDropsConversationDatagram() throws {
+        func oldDecode(_ text: String) -> String? {
+            let parts = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 3 else { return nil }
+            if parts.count == 3 { return parts[2] }
+            guard parts[2] == "info", (4...5).contains(parts.count) else { return nil }
+            return parts.dropFirst(3).allSatisfy { $0.hasPrefix("effort=") || $0.hasPrefix("model=") } ? parts[2...].joined(separator: " ") : nil
+        }
+        let nonce = AgentHook.makeNonce()
+        let conversation = String(decoding: try XCTUnwrap(AgentHook.encodeConversation(nonce: nonce, conversation: "abc")), as: UTF8.self)
+        XCTAssertNil(oldDecode(conversation))
+        XCTAssertEqual(oldDecode(String(decoding: try XCTUnwrap(AgentHook.encode(nonce: nonce, event: "done")), as: UTF8.self)), "done")
+        let attachment = BrokerAttachment(
+            record: BrokerSessionRecord(sessionID: UUID(), processID: 1, running: true, waitStatus: nil), nonce: nil, passwordPrompt: false, truncated: false,
+            agentConversation: "info conversation=abc")
+        let decoded = try JSONDecoder().decode(BrokerAttachment.self, from: JSONEncoder().encode(attachment))
+        XCTAssertEqual(decoded.agentConversation, "info conversation=abc")
+    }
+
     private func ownerOnlyDirectory() throws -> String {
         let path = NSTemporaryDirectory() + "trellis-agent-\(UUID().uuidString.prefix(8))"
         guard mkdir(path, 0o700) == 0 else { throw CocoaError(.fileWriteUnknown) }

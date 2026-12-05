@@ -9,9 +9,12 @@ public struct AgentLaunch: Codable, Equatable, Sendable {
     public var hostID: UUID?
     /// Start with the agent's resume arguments (FR-AG06). Never saved: a restored pane starts fresh unless asked.
     public var resume: Bool
+    /// FR-AR05: continue this one conversation with the definition's `resumeConversationArguments`; wins over `resume`.
+    /// Never saved in the workspace (FR-AG05); the pane's ID lives in `agent-conversations.json`.
+    public var conversation: String?
 
-    public init(agentID: String, directory: String?, hostID: UUID? = nil, resume: Bool = false) {
-        self.agentID = agentID; self.directory = directory; self.hostID = hostID; self.resume = resume
+    public init(agentID: String, directory: String?, hostID: UUID? = nil, resume: Bool = false, conversation: String? = nil) {
+        self.agentID = agentID; self.directory = directory; self.hostID = hostID; self.resume = resume; self.conversation = conversation
     }
 }
 
@@ -28,6 +31,8 @@ public struct AgentCommand: Equatable, Sendable {
 
     public var definition: AgentDefinition
     public var resume: Bool
+    /// FR-AR04: resume this conversation; ignored when the definition can't (then `resume` applies).
+    public var conversation: String?
     /// Absolute path of `trellis-broker` on the machine the agent runs on; nil runs the agent without live state.
     public var hookHelper: String?
     /// The integration's file on that machine: the pi extension, or OpenCode's plugin.
@@ -37,10 +42,10 @@ public struct AgentCommand: Equatable, Sendable {
     public var extraArguments: [String]
 
     public init(
-        definition: AgentDefinition, resume: Bool = false, hookHelper: String? = nil, integrationFile: String? = nil, integrationFileSource: String? = nil,
-        extraArguments: [String] = []
+        definition: AgentDefinition, resume: Bool = false, conversation: String? = nil, hookHelper: String? = nil, integrationFile: String? = nil,
+        integrationFileSource: String? = nil, extraArguments: [String] = []
     ) {
-        self.definition = definition; self.resume = resume; self.hookHelper = hookHelper; self.integrationFile = integrationFile
+        self.definition = definition; self.resume = resume; self.conversation = conversation; self.hookHelper = hookHelper; self.integrationFile = integrationFile
         self.integrationFileSource = integrationFileSource; self.extraArguments = extraArguments
     }
 
@@ -57,8 +62,13 @@ public struct AgentCommand: Equatable, Sendable {
     public var words: [String] {
         let wiring = wiring
         // pi takes `-e` before its own flags; the others accept their wiring anywhere before a prompt or subcommand.
-        return ["env"] + wiring.environment + [definition.executable] + wiring.arguments + definition.arguments + (resume ? definition.resumeArguments : [])
-            + extraArguments
+        return ["env"] + wiring.environment + [definition.executable] + wiring.arguments + definition.arguments + resumeWords + extraArguments
+    }
+
+    /// The conversation's own resume arguments, its ID one whole word (FR-AR04); else the last conversation's (FR-AG06).
+    var resumeWords: [String] {
+        if let conversation, let words = definition.resumeArguments(conversation: conversation) { return words }
+        return resume ? definition.resumeArguments : []
     }
 
     /// The hook wiring alone: `NAME=value` words for the agent's environment and the arguments that go right after its

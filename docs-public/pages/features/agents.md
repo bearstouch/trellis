@@ -13,7 +13,7 @@ The top of the view says where agents will open: the focused pane's folder and m
 Choose where the agent goes:
 
 - **New Tab** (the default) opens it in a new tab in the same space and selects it.
-- **This Tab** runs it in the focused pane itself, in place of its shell.
+- **This Pane** runs it in the focused pane itself, in place of its shell. With splits, that's the split you're in.
 - **Split** opens it in a new pane to the right of the focused pane. If a pane is maximized, Trellis asks you to restore the panes first.
 
 Trellis remembers your choice while it runs, but not after you quit. Then click an agent's play button to open it, or its circular-arrow button to resume its last conversation. <kbd>⌥</kbd>-clicking the play button uses **Split** when **New Tab** is selected, and **New Tab** otherwise.
@@ -23,11 +23,11 @@ You can also use **Launch Agent…** in the [command palette](command-palette.md
 A [project](project-library.md) can open agents too: set a pane's **Runs** to an agent, and launching the project opens it there.
 
 !!! note "New in 1.2"
-    The Agents view in the right sidebar, with its **Running** list, replaces the **Agent** button in pane headers, and **This Tab** is new.
+    The Agents view in the right sidebar, with its **Running** list, replaces the **Agent** button in pane headers, and **This Tab** (now **This Pane**) is new.
 
-### Open an agent in this tab
+### Open an agent in this pane
 
-**This Tab** is offered only while no agent is starting or running in the focused tab; otherwise it is hidden and the play button uses **New Tab**.
+**This Pane** is offered while no agent is starting or running in the focused pane; otherwise it is hidden and the play button uses **New Tab**. An agent in another split of the same tab doesn't matter: click into any split and open an agent there.
 
 A stopped, exited or failed pane is reused straight away. A running shell is replaced only while it is waiting at its prompt with no command or task running, which Trellis knows through [shell integration](shell-integration.md). Trellis first asks **Replace this shell with <agent>?**, since any background or stopped jobs in that shell end with it. **Cancel** leaves everything as it was. If the shell is busy, or has no shell integration, nothing is ended and Trellis suggests finishing the command or using a new tab.
 
@@ -87,7 +87,13 @@ A typed agent stays an ordinary shell command: it isn't saved with the workspace
 
 ## Restore and resume
 
-Agent panes are saved with your workspace by agent, host and folder only, never with their command line. After you relaunch Trellis, an agent pane is stopped and offers **Start <agent>** and **Resume Last Conversation**; nothing runs by itself. An agent pane that has exited offers **Restart** and **Resume**. Resume starts the agent with its resume arguments, so it continues its last conversation.
+Agent panes are saved with your workspace by agent, host and folder only, never with their command line. Trellis also remembers which conversation each agent pane was having: the agent's own hooks report its identifier (never anything said in it), and Trellis keeps it in a separate file, so it survives quitting, logging out and restarting your Mac.
+
+After you relaunch Trellis, an agent pane is stopped and offers **Start <agent>** and **Resume Conversation**, which continues exactly that pane's conversation, even when another pane runs the same agent in the same folder. A pane with no recorded conversation, or an agent that can't resume one by its ID, offers **Resume Last Conversation** instead, which continues the newest conversation in the folder. Nothing runs by itself. An agent pane that has exited offers **Restart** and the same resume button.
+
+If a conversation can't be opened (for example its transcript was deleted), the pane says "Couldn't resume that conversation" and offers **Resume Last Conversation** and **Start New**. Nothing is retried on its own.
+
+To have Trellis resume them for you, turn on **Settings → Agents → Resume agent conversations when Trellis restores them**. It's off by default, because agents then start without you asking and may use your subscription. After a restart, agent panes with a recorded conversation start once the workspace has loaded, at most four at a time; shells and other panes stay stopped, a remote workspace's agents wait until it's connected, and nothing starts while Trellis is locked.
 
 ## When an agent isn't installed
 
@@ -102,7 +108,7 @@ Trellis never uploads or bundles an agent. In the Agents view, an agent found mi
 
 | Agent | Command | Live state through | Resume | Installer |
 | --- | --- | --- | --- | --- |
-| Claude Code | `claude` | Claude Code hooks, passed with `--settings` | `--continue` | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| Claude Code | `claude` | Claude Code hooks, passed with `--settings` | `--continue`, or `--resume <its conversation>` | `curl -fsSL https://claude.ai/install.sh \| bash` |
 | pi | `pi` | A small extension loaded with `-e` | `--continue` | `npm install -g @mariozechner/pi-coding-agent` |
 | Codex | `codex` | `notify` (set with `-c`), plus its bell and notifications for approvals | `resume --last` | `npm install -g @openai/codex` |
 | OpenCode (2.x) | `opencode` | A small plugin, loaded into the pane's own OpenCode server | `--continue` | `curl -fsSL https://opencode.ai/v2/install \| bash && export PATH="$HOME/.opencode/bin:$PATH"` (the installer puts it in `~/.opencode/bin`, which the launching shell doesn't have on `PATH` yet) |
@@ -150,7 +156,8 @@ Your own agents are definition files in the **Agents** folder in Trellis's state
 | `id` | Lower-case letters, digits and `-`, up to 64 characters. It must match the file name, and can't start with `trellis-`, which is reserved for the built-ins. |
 | `name` | What menus, tabs and VoiceOver say; up to 60 characters. |
 | `executable` | A command name looked up on your login shell's `PATH`, or an absolute path. Letters, digits and `._+-` only, with no `..` part and no leading `-`. |
-| `arguments`, `resumeArguments` | Up to 32 single-line arguments each. `resumeArguments` continue the agent's last conversation (**Resume**); without them the agent has no Resume button. |
+| `arguments`, `resumeArguments` | Up to 32 single-line arguments each. `resumeArguments` continue the agent's last conversation (**Resume Last Conversation**); without them the agent has no Resume button. |
+| `resumeConversationArguments` | Needs `"version": 2`. Up to 32 single-line arguments that continue one conversation, with `"{conversation}"` as exactly one whole argument, for example `["--resume", "{conversation}"]`. Trellis puts the pane's conversation ID there (**Resume Conversation**). The agent's hooks must report the ID, as Claude Code's do. |
 | `integration` | How the agent reports its state: `claude-hooks`, `codex-notify`, `pi-extension` or `none`. With `none`, Trellis relies on the terminal's own signals, and pressing Return counts as working. |
 | `icon` | One of `{"symbol": "<SF Symbol>"}`, `{"monogram": "<1–2 characters>"}` or `{"image": "<id>.svg"}` (an SVG, PNG or PDF file beside the definition, at most 32 KB), drawn in the tab's color. Add `"fullColor": true` to draw an image in its own colors. |
 | `tile` | Optional `#RRGGBB` color of the tile behind the icon in the Agents view, for example `"#D97757"`. Without it the tile is neutral gray. The mark on it is white, or dark on a light tile. |

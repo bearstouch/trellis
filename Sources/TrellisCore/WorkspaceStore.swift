@@ -187,7 +187,14 @@ public actor WorkspaceStore {
             guard old.state == .exited || old.state == .failed else { throw WorkspaceError.invalidTransition }
             let sessionID = makeID()
             next.sessions.removeValue(forKey: old.id)
-            next.sessions[sessionID] = WorkspaceSession(id: sessionID, launch: old.launch, createdAt: now())
+            // A restart starts the agent fresh: continuing a conversation (FR-AG06, FR-AR05) is asked for each time, never
+            // carried over from the session it replaces.
+            var launch = old.launch
+            if case .agent(var agent) = launch {
+                agent.resume = false; agent.conversation = nil
+                launch = .agent(agent)
+            }
+            next.sessions[sessionID] = WorkspaceSession(id: sessionID, launch: launch, createdAt: now())
             pane.sessionID = sessionID
             next.panes[paneID] = pane
         case .recordSessionExit(let id, let code):

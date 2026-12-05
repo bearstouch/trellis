@@ -138,7 +138,8 @@ extension AutomationServiceV2 {
         } else {
             directory = model.inheritedDirectory(from: source, remote: hostID != nil)
         }
-        let launch = SessionLaunch.agent(AgentLaunch(agentID: definition.id, directory: directory, hostID: hostID, resume: try p.optionalBool("resume") == true))
+        let resume = try resumeChoice(p, paneID: kind == "pane" ? source : nil, agentID: definition.id, hostID: hostID)
+        let launch = SessionLaunch.agent(AgentLaunch(agentID: definition.id, directory: directory, hostID: hostID, resume: resume.last, conversation: resume.conversation))
         // A remote workspace's link, and a helper that can run agents, before anything is created.
         if let hostID { try await readyAgentHost(hostID, call) }
 
@@ -164,7 +165,11 @@ extension AutomationServiceV2 {
             try await clearForAgent(source)
         }
         // The pane's own launch is set while starting (and a restored pane's need for one cleared); new panes got theirs above.
-        try await startAgentPane(paneID, launch: kind == "pane" ? launch : nil, agentID: definition.id, hostID: hostID, install: install)
+        model.noteConversationResumeStarting(paneID: paneID, conversation: resume.conversation)
+        do { try await startAgentPane(paneID, launch: kind == "pane" ? launch : nil, agentID: definition.id, hostID: hostID, install: install) } catch {
+            model.cancelConversationResume(paneID: paneID)
+            throw error
+        }
         return try await agentLaunched(call, paneID: paneID, tabID: tabID)
     }
 
@@ -249,11 +254,33 @@ extension AutomationServiceV2 {
         }
         try requireLaunchAccess(.agent(launch), call)
         try requireAgentAvailable(definition, hostID: launch.hostID, installing: false, call)
+        let resume = try resumeChoice(p, paneID: pane.id, agentID: launch.agentID, hostID: launch.hostID)
         if let hostID = launch.hostID { try await readyAgentHost(hostID, call) }
         try await clearForAgent(pane.id)
-        launch.resume = try p.optionalBool("resume") == true
-        try await startAgentPane(pane.id, launch: .agent(launch), agentID: definition.id, hostID: launch.hostID, install: false)
+        launch.resume = resume.last
+        launch.conversation = resume.conversation
+        model.noteConversationResumeStarting(paneID: pane.id, conversation: resume.conversation)
+        do {
+            try await startAgentPane(pane.id, launch: .agent(launch), agentID: definition.id, hostID: launch.hostID, install: false)
+        } catch {
+            model.cancelConversationResume(paneID: pane.id)
+            throw error
+        }
         return try await agentLaunched(call, paneID: pane.id, tabID: nil)
+    }
+
+    /// `resume`: true continues the agent's last conversation; "conversation" the pane's own (FR-AR10), which a pane without a
+    /// recorded one, or a placement that isn't a pane, refuses as INVALID_STATE `noConversation`.
+    @MainActor private func resumeChoice(_ p: ParamsV2, paneID: UUID?, agentID: String, hostID: UUID?) throws -> (last: Bool, conversation: String?) {
+        switch p["resume"] {
+        case .bool(let value)?: return (value, nil)
+        case .string("conversation")?:
+            guard let paneID, let conversation = model.recordedConversation(paneID: paneID, agentID: agentID, hostID: hostID) else {
+                throw Self.invalidState("This pane has no recorded conversation this agent can resume. Use resume: true for its last one.", state: "noConversation")
+            }
+            return (true, conversation)
+        default: return (false, nil)
+        }
     }
 
     // MARK: Respond

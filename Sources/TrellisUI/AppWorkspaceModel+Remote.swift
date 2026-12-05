@@ -307,13 +307,18 @@ extension AppWorkspaceModel {
             installLifecycle(terminal, paneID: paneID, sessionID: record.sessionID, attemptID: nil)
             let adoption = BrokerAdoption(
                 sessionID: record.sessionID, processID: attachment.record.processID, exitCode: nil, nonce: attachment.nonce, replay: replay, transport: transport,
-                agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo)
+                agentEvent: attachment.agentEvent, agentInfo: attachment.agentInfo, agentConversation: attachment.agentConversation)
             if terminal.adopt(adoption) {
-                restoreAgentState(paneID: paneID, event: adoption.agentEvent, info: adoption.agentInfo)
+                restoreAgentState(paneID: paneID, event: adoption.agentEvent, info: adoption.agentInfo, conversation: adoption.agentConversation)
             } else {
                 enqueue(.recordSessionExit(sessionID: record.sessionID, code: nil))
             }
         }
+        // FR-AR09: a pane whose session the host still runs is never resumed beside it; the others may resume now.
+        let kept = Set(records.filter(\.running).compactMap { panes[$0.sessionID] })
+        autoResumeQueue.removeAll(where: kept.contains)
+        remoteSessionsReconciled.insert(hostID)
+        drainAgentAutoResume()
         remoteOrphansAsked.formUnion(orphans)
         if !orphans.isEmpty, confirmStopOrphans(orphans.count) {
             for id in orphans { connection.post(.signal(sessionID: id, signal: SIGHUP)) }

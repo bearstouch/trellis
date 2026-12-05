@@ -54,4 +54,21 @@ final class DiagnosticsExportTests: XCTestCase {
         XCTAssertFalse(text.isEmpty)
         for secret in ["SECRET-PROGRAM-TITLE", "SECRET-PROGRAM-MSG", "secretapp"] { XCTAssertFalse(text.contains(secret), secret) }
     }
+
+    /// FR-AR11: a conversation ID is an identifier, never exported.
+    @MainActor
+    func testDiagnosticsOmitConversationIds() async throws {
+        let h = try Harness()
+        defer { h.model.terminals.values.forEach { $0.adapter.detach() }; h.discardPreferences() }
+        await h.model.createSpace(name: "W", startSession: false)
+        let pane = try XCTUnwrap(h.model.presentation.activePane?.id)
+        h.model.agentConversations[pane] = AgentConversationEntry(
+            paneID: pane, agentID: "trellis-claude-code", machine: .local, conversationID: "SECRET-CONVERSATION-ID", reportedAt: Date())
+        let exporter = DiagnosticsExporter(model: h.model, hosts: h.hosts, grants: nil) { false }
+        var written = Data()
+        _ = await exporter.export(present: { _ in FileManager.default.temporaryDirectory.appendingPathComponent("diag-\(UUID().uuidString).txt") }, write: { data, _ in written = data })
+        let text = String(decoding: written, as: UTF8.self)
+        XCTAssertFalse(text.isEmpty)
+        XCTAssertFalse(text.contains("SECRET-CONVERSATION-ID"))
+    }
 }

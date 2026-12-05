@@ -90,7 +90,7 @@ Panes are first-class in v2.
 | `folder` **(session.execute)** | The current directory from shell integration, else the launch directory. |
 | `shell` | Shell-integration state (FR-SI01–SI09). `integration` is `authenticated`, `remote` (marks from a remote shell, display-only) or `none`. Command text is never exposed. |
 | `attention` | `needsInput` (`password`, or `attention`: the program rang the bell or posted a notification while the pane wasn't in view, FR-T06), `progress` (OSC 9;4, cleared after 15 s). `programStatus` (OSC 7501, FR-PS10): the pane's most urgent record, `state` (`idle`, `working`, `done`, `blocked`, `error`), `kind?` (`permission`, `question`, `auth`), `progress?` (0–100), `app?` (the record's or inherited), `recordId?` (omitted for the root record); and the program's own `title?` and `msg?`, only with session.output.read. Omitted in an agent pane whose hooks have spoken, as on the tab (FR-PS06). |
-| `agent` | Present while the pane runs an agent: a summary of its [agent run](#agent-run). |
+| `agent` | Present while the pane runs an agent: a summary of its [agent run](#agent-run) (`agentId`, `state`, and with session.execute `conversationId` when one is recorded, FR-AR10). |
 | `task` | Present while a [task run](#task-run) is active or just finished in this pane: `taskId` and `phase`. |
 
 ## Session
@@ -158,6 +158,7 @@ An agent running in a pane, whether started as an agent pane or typed in a shell
 | `since` | When the run entered its current state. |
 | `unseen` | A `done` the user hasn't looked at (the tab's Done badge, FR-AG10). |
 | `settings` | Model ID and reasoning effort as the agent reported them (FR-AG19), as in `agent.settings` events; omitted until reported. Untrusted text. |
+| `conversationId` **(session.execute)** | The conversation the pane's agent last reported ([Resuming agent conversations](../features/agent-resume.md), FR-AR10), which `resume: "conversation"` continues; omitted until reported, for typed agents, and for grants without session.execute. |
 
 ## Host
 

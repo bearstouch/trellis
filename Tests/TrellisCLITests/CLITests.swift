@@ -489,6 +489,33 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(h.mutatingCalls, ["host.update", "host.create"])
     }
 
+    /// FR-AR10: `--resume` alone is the last conversation; `--resume conversation` the pane's own.
+    func testCLIResumeConversationFlag() throws {
+        let h = CLIHarness()
+        let session = UUID().uuidString.lowercased(), pane = UUID().uuidString.lowercased()
+        XCTAssertEqual(h.run(["agent", "restart", "--session", session, "--resume", "conversation", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params, ["sessionId": .string(session), "resume": .string("conversation")])
+        XCTAssertEqual(h.run(["agent", "restart", "--resume", "--session", session, "--token-stdin"]), 0, "Alone, before another option")
+        XCTAssertEqual(h.last?.params, ["sessionId": .string(session), "resume": .bool(true)])
+        XCTAssertEqual(h.run(["agent", "restart", "--session", session, "--resume", "latest", "--token-stdin"]), 2, "Any other word is a bare argument")
+        h.transport.respond = { method, _ in method == "agent.get" ? ["result": .object(["agent": .object([:])])] : nil }
+        XCTAssertEqual(h.run(["agent", "start", "--agent", "trellis-claude-code", "--pane", pane, "--resume", "conversation", "--token-stdin"]), 0)
+        XCTAssertEqual(h.last?.params["resume"], .string("conversation"))
+        let parsed = try CLIArguments.parse(["agent", "restart", "--session", session, "--resume", "conversation"])
+        XCTAssertTrue(parsed.has("resume"))
+        XCTAssertEqual(parsed.value("resume"), "conversation")
+
+        let refused = CLIHarness()
+        refused.transport.replies["agent.restart"] = [
+            "error": .object([
+                "code": .number(-32000), "message": .string("No conversation."),
+                "data": .object(["code": .string("INVALID_STATE"), "message": .string("No conversation."), "retryable": .bool(false), "details": .object(["state": .string("noConversation")])])
+            ])
+        ]
+        XCTAssertEqual(refused.run(["agent", "restart", "--session", session, "--resume", "conversation", "--json", "--token-stdin"]), APIErrorCode.invalidState.cliExitStatus)
+        XCTAssertTrue(refused.out.joined().contains("noConversation"))
+    }
+
     func testAgentCommandsResolveDefinitionsAndPlacements() {
         let h = CLIHarness()
         let space = UUID().uuidString.lowercased(), pane = UUID().uuidString.lowercased(), session = UUID().uuidString.lowercased()

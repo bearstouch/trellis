@@ -1,9 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "trellis-claude-code",
   "name": "Claude Code",
   "executable": "claude",
   "resumeArguments": ["--continue"],
+  "resumeConversationArguments": ["--resume", "{conversation}"],
   "integration": "claude-hooks",
   "icon": { "image": "trellis-claude-code.svg", "fullColor": true },
   "tile": "#D97757",
