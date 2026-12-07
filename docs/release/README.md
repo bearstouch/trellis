@@ -46,8 +46,8 @@ Trellis Mobile ([mobile connect](../features/mobile-connect.md)) ships through T
 
 **Decisions before the first upload:**
 
-- **Export compliance.** The app encrypts its own connections (Noise over CryptoKit, standard algorithms). Decide how to answer, then add `ITSAppUsesNonExemptEncryption` to `Mobile/project.yml`'s `info` properties so App Store Connect doesn't ask on every build.
-- **Version.** `MARKETING_VERSION` in `Mobile/project.yml` (now `0.1.0`); each upload needs a higher `--build`.
+- **Export compliance (decided).** The app encrypts only its own connections, with standard algorithms (Noise over CryptoKit), so `ITSAppUsesNonExemptEncryption` is `false` in `Mobile/project.yml`'s `info` properties and App Store Connect doesn't ask on every build.
+- **Version.** `MARKETING_VERSION` in `Mobile/project.yml` (now `0.9.0`); each upload needs a higher `--build`.
 
 **In App Store Connect and the developer account:**
 
