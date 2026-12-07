@@ -741,6 +741,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
     }
 #endif
 
+#if os(macOS)
     /// What the renderer emits for a visible row, built by the same code as a
     /// frame, for tests.
     func renderedRowForTesting(_ screenRow: Int) -> MetalRenderedRowForTesting? {
@@ -788,6 +789,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                                           glyphCount: data.glyphCellsGray.count + data.glyphCellsColor.count,
                                           cursorGlyphCount: cursorGlyphCount)
     }
+#endif
 
     private func buildDrawDataPass(scale: CGFloat) -> DrawData {
         guard let terminalView = terminalView else {

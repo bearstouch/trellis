@@ -37,7 +37,7 @@ None of these are part of the MVP. Before starting one, write its requirements i
 | P1 | Keychain-enforced Touch ID for saved host passwords (`SecAccessControl` with a keychain-access-group entitlement, Developer ID builds) | `FR-H07`, [Saved passwords](../features/ssh-hosts.md#saved-passwords) |
 | P1 | Clipboard API (`clipboard.read`/`clipboard.write` reserved names) | [Permissions](../api/permissions.md#capabilities-api2-06) |
 | P1 | Per-space, per-tab and per-host theme overrides | [Themes](../features/themes.md#installation-and-persistence) |
-| P2 | Mobile connect: an iPhone and iPad companion paired with the Mac, end-to-end encrypted over the local network or a relay, with agent notifications and answers (draft, not implemented) | `FR-MC01`–`FR-MC16`, [Mobile connect](../features/mobile-connect.md) |
+| P2 | Mobile connect: an iPhone and iPad companion paired with the Mac, end-to-end encrypted over the local network or Tailscale, with agent answers and, in a later phase, notifications (draft, not implemented) | `FR-MC01`–`FR-MC19`, [Mobile connect](../features/mobile-connect.md) |
 | P2 | Agent registry: a signed, hosted index of agent definitions in the same schema, browsed and installed from Settings → Agents; per-agent extra arguments | [Coding agents](../features/agents.md#known-limits) |
 | P2 | tmux awareness, richer terminal protocols, plugins | |
 | P2 | Command palette: saved scratchpads as items (with the unsaved-changes confirmation), recents kept across launches | `FR-CP03`, `FR-CP05`, [Command palette](../features/command-palette.md#not-included) |

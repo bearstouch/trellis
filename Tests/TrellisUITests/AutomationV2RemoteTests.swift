@@ -399,7 +399,8 @@ final class AutomationV2RemoteTests: XCTestCase {
         let calls: [(String, [String: Any])] = [
             ("session.start", ["paneId": pane.id.uuidString]), ("session.restart", ["paneId": pane.id.uuidString]), ("session.stop", ["id": session]),
             ("session.sendInput", ["id": session, "text": "id\r"]), ("session.execute", ["id": session, "command": "id"]),
-            ("session.readOutput", ["id": session, "view": "screen"]), ("session.readOutput", ["id": session, "view": "stream"])
+            ("session.readOutput", ["id": session, "view": "screen"]), ("session.readOutput", ["id": session, "view": "stream"]),
+            ("session.attachMirror", ["id": session])
         ]
         for (method, params) in calls {
             let code = try await v.code(method, params)

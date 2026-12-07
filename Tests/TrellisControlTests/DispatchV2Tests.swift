@@ -87,7 +87,7 @@ final class DispatchV2Tests: XCTestCase {
             checked.append(spec.name)
         }
         XCTAssertEqual(domainV2.performed, checked, "Stale calls never reach the domain; current ones do")
-        XCTAssertEqual(checked.count, MethodCatalogV2.methods.filter(\.isMutating).count - 6, "Every mutating method but the six exempt ones")
+        XCTAssertEqual(checked.count, MethodCatalogV2.methods.filter(\.isMutating).count - 7, "Every mutating method but the seven exempt ones")
         XCTAssertTrue(checked.contains("pane.resize") && checked.contains("session.sendInput") && checked.contains("host.connect"))
         XCTAssertTrue(["agent.start", "agent.restart", "agent.respond", "agent.install"].allSatisfy(checked.contains))
         XCTAssertTrue(["project.update", "project.delete", "project.launch", "task.run", "task.stop", "layout.apply", "appearance.set"].allSatisfy(checked.contains))

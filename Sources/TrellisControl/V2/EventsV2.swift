@@ -32,7 +32,7 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
                 ]
             ),
             (.selection, ["selection.space", "selection.tab", "selection.pane"]),
-            (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged"]),
+            (.session, ["session.state", "session.exited", "session.replaced", "session.launchChanged", "session.resized"]),
             (.attention, ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy"]),
             (.shell, ["command.started", "command.finished", "folder.changed"]),
             (.agent, ["agent.state", "agent.settings", "agent.conversation", "agent.started", "agent.ended", "agent.availability"]),
@@ -49,7 +49,9 @@ public enum EventTopicV2: String, CaseIterable, Sendable, Comparable {
     }()
 
     /// Live status reported at most once per window per resource and type (the latest state wins).
-    public static let coalescedTypes: Set<String> = ["pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings", "agent.conversation"]
+    public static let coalescedTypes: Set<String> = [
+        "pane.needsInput", "pane.progress", "pane.programStatus", "tab.busy", "agent.state", "agent.settings", "agent.conversation", "session.resized"
+    ]
 }
 
 /// A host an event concerns. Remote link and helper events need the host's current approval (`connectionRevision`);
@@ -190,6 +192,11 @@ extension EventDraftV2 {
         return pane("pane.progress", ref, data)
     }
 
+    /// `session.resized`: the app's terminal for the session has a new grid (FR-MC11). A mirror attaches again.
+    public static func sessionResized(_ ref: PaneRefV2, columns: Int, rows: Int) -> Self {
+        session("session.resized", ref, ["columns": .number(Double(columns)), "rows": .number(Double(rows))])
+    }
+
     /// `pane.programStatus` (FR-PS10): the shown status, or `cleared: true`. The program's title and message are its output,
     /// so they need session.output.read.
     public static func programStatus(_ ref: PaneRefV2, _ status: ProgramStatusShown?) -> Self {
@@ -221,10 +228,15 @@ extension EventDraftV2 {
         return event
     }
 
+    /// `since` is when the run entered `state`, the same instant `agent.runs` reports: a client that answers this state
+    /// change names it exactly with it (`expectedStateSince`, FR-MC14), however late the event was delivered.
     /// FR-AR10: the conversation ID is shown only with session.execute, like a pane's `folder`.
-    public static func agentState(_ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, conversationID: String? = nil) -> Self {
+    public static func agentState(
+        _ ref: PaneRefV2, agentID: String, state: AgentState, previous: AgentState?, since: Date? = nil, conversationID: String? = nil
+    ) -> Self {
         var data: [String: JSONValue] = ["agentId": .string(agentID), "state": .string(state.rawValue)]
         if let previous { data["previous"] = .string(previous.rawValue) }
+        if let since { data["since"] = .string(ConventionsV2.timestamp(since)) }
         if let conversationID { data["conversationId"] = .string(conversationID) }
         var event = session("agent.state", ref, data)
         event.fieldRules["conversationId"] = .capability(.sessionExecute)

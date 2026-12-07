@@ -131,6 +131,12 @@ final class AutomationV2EventTests: XCTestCase {
         XCTAssertEqual(data(progress)["state"] as? String, "normal")
         let busy = try await check("tab.busy") { terminal.onOutput?() }
         XCTAssertEqual(data(busy)["busy"] as? Bool, true)
+        // A new grid (FR-MC11): a phone's mirror attaches again at this size.
+        let resized = try await check("session.resized") { terminal.onResized?(101, 31) }
+        XCTAssertEqual(data(resized)["columns"] as? Int, 101)
+        XCTAssertEqual(data(resized)["rows"] as? Int, 31)
+        XCTAssertEqual(data(resized)["paneId"] as? String, t.paneB.uuidString.lowercased())
+        XCTAssertEqual((resized["resource"] as? [String: Any])?["id"] as? String, session.uuidString.lowercased())
 
         // Shell-integration marks: one event per mark, with numbers, never the command line.
         let started = try await check("command.started") { terminal.onShellIntegrationEvent?(.commandStart(commandLine: "deploy --token=SECRET-CMD-7")) }

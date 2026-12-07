@@ -103,14 +103,14 @@ public enum IPAddressLiteral: Equatable, Sendable {
     }
 }
 
-/// What the MCP server is doing now, shown in Settings → Remote Control (FR-RC04).
+/// What the MCP server is doing now, shown in Settings → Remote Access (FR-RC04).
 public enum RemoteControlStatus: Equatable, Sendable {
     case stopped
     case running(url: String)
     case failed(reason: String)
 }
 
-/// What sharing over Tailscale is doing now (FR-RC06), shown in Settings → Remote Control.
+/// What sharing over Tailscale is doing now (FR-RC06), shown in Settings → Remote Access.
 public enum TailscaleShareState: Equatable, Sendable {
     case off
     case starting

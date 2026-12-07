@@ -31,6 +31,32 @@ The script produces `dist/Trellis.app`, `dist/Trellis-<version>.dmg`, and `dist/
 - **Version:** the manifest's `version` is `X.Y.Z` or `X.Y.Z-alpha|beta|rc.N` (N < 30); anything else stops the build. macOS needs numeric bundle versions, so `CFBundleShortVersionString` is the `X.Y.Z` core and `CFBundleVersion` adds a build that sorts pre-releases first (alpha.N = N, beta.N = 30+N, rc.N = 60+N, release = 100: `1.0.0-beta.1` is `1.0.0.31`, `1.0.0` is `1.0.0.100`). The full version goes to `TrellisVersion`, which the About panel, status bar, diagnostics, `system.info` and the MCP server show.
 - **Checks recorded:** the strict signature check, the hardened-runtime flag, the architectures of both binaries, the minimum OS, the version keys, the artifacts listed in the manifest, and the local `spctl` result.
 
+## Trellis Mobile (TestFlight and the App Store)
+
+Trellis Mobile ([mobile connect](../features/mobile-connect.md)) ships through TestFlight and the App Store, not as a download: iOS installs only apps Apple signs. Bundle identifier `com.bearstouch.trellis.mobile`, iOS 17 or later, iPhone and iPad. The phone needs a Trellis for Mac with **Settings → Remote Access**, so release the Mac app with mobile connect first, or with the app.
+
+**In the repository (done):**
+
+- The app icon (`Mobile/TrellisMobile/Assets.xcassets`, from `Design/AppIcon/Trellis-iOS.svg`): 1024 px, opaque, full bleed; iOS rounds the corners.
+- Privacy manifests: the app's (`Mobile/TrellisMobile/PrivacyInfo.xcprivacy`, UserDefaults for **Require Face ID to send**, reason `CA92.1`) and the terminal framework's (`Mobile/TrellisMobileTerminal/PrivacyInfo.xcprivacy`, SwiftTerm's `stat`/`fstat` on image files in the app's container, `C617.1`). Neither collects data or tracks.
+- Usage descriptions for the camera, the local network and Face ID, and the Bonjour service.
+- **Try the Demo** (FR-MC20), so the reviewer can use every screen without a Mac.
+- The privacy policy, published with the public docs at `https://bearstouch.com/trellis/docs/privacy/mobile/`.
+- `scripts/archive-ios.sh`: archives with automatic signing and exports an `.ipa`, or uploads with `--upload`.
+
+**Decisions before the first upload:**
+
+- **Export compliance (decided).** The app encrypts only its own connections, with standard algorithms (Noise over CryptoKit), so `ITSAppUsesNonExemptEncryption` is `false` in `Mobile/project.yml`'s `info` properties and App Store Connect doesn't ask on every build.
+- **Version.** `MARKETING_VERSION` in `Mobile/project.yml` (now `0.9.0`); each upload needs a higher `--build`.
+
+**In App Store Connect and the developer account:**
+
+1. Create the app: iOS, name, bundle identifier `com.bearstouch.trellis.mobile`, a SKU.
+2. Upload: `TRELLIS_IOS_TEAM=<team> scripts/archive-ios.sh --build <n> --upload`. The first run lets Xcode create the Apple Distribution certificate and the App Store profile.
+3. TestFlight: internal testers (the team) right away; external testers and a public link after a short beta review, with "What to test" and a feedback address.
+4. App Store: description, keywords, support URL, privacy policy URL, category (Developer Tools), age rating, the App Privacy questionnaire (no data collected), and screenshots for 6.9-inch iPhone and 13-inch iPad. `xcrun simctl launch booted com.bearstouch.trellis.mobile --demo` (or `--demo-terminal`) opens the demo for screenshots.
+5. Review notes: say that the app is a remote terminal for the person's own Mac running Trellis (guideline 4.2.7), and that **Try the Demo** on the first screen shows every feature without one. Attach a short recording of pairing with a real Mac.
+
 ## Updates
 
 Trellis updates in place with Sparkle 2 (MAC-14).

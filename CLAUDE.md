@@ -38,6 +38,7 @@ python3 scripts/bench-renderer.py [--quick] # Metal vs CoreGraphics benchmarks (
 scripts/build-public-docs.sh                # public docs subset (mkdocs.public.yml) → site-public/, for bearstouch.com/trellis/docs
 scripts/package-release.sh                  # Universal 2 DMG; ad-hoc unless TRELLIS_SIGN_IDENTITY / TRELLIS_NOTARY_PROFILE
 scripts/test-linux.sh                       # trellis-broker build + tests on Linux (Docker); the manifest is broker-only there
+scripts/build-ios.sh                        # Trellis Mobile (Mobile/) for the iOS Simulator, unsigned; needs xcodegen
 scripts/build-remote-helpers.sh [OUT]       # static Linux remote helpers, gzipped, with remote-helpers.json (Docker)
 scripts/test-remote-docker.sh               # remote-link tests against a disposable sshd container (Docker)
 scripts/verify-remote-projects.sh [--keep]  # guided manual check of remote workspaces + project library (Docker; report in .build/manual-verify)
@@ -57,14 +58,18 @@ Always run format + lint + build + test before committing.
 | `TrellisTerminal` | SwiftTerm-specific code only: `NativeTerminal`, `AccessibleTerminalView`, `PTYProcess`, scrollback, search, selection bookmarks, terminal appearance. |
 | `TrellisUI` | SwiftUI/AppKit views and `AppWorkspaceModel` (`@MainActor` `ObservableObject` bridging store ↔ views ↔ terminals). |
 | `TrellisControl` | Local automation (protocol 2 only): AF_UNIX JSON-RPC server, framing, endpoint/discovery safety, the method catalog (`V2/MethodCatalogV2*`) that drives validation, authorization, MCP tools and CLI help, `DispatcherV2`, projections and the typed event hub (`EventHubV2`). |
-| `TrellisMCP` | Optional MCP server (Streamable HTTP, off by default): TCP listener, HTTP parser, MCP sessions, tool table over `AuthorizingControlHandler`. Settings → Remote Control. |
+| `TrellisMCP` | Optional MCP server (Streamable HTTP, off by default): TCP listener, HTTP parser, MCP sessions, tool table over `AuthorizingControlHandler`. Settings → Remote Access. |
 | `TrellisApp` | `AppMain.swift`: app entry, menus/commands, launch arguments. |
+| `TrellisLink` | Mobile connect link protocol (FR-MC): pairing code (`lan`, `ts`), framing, pairing messages and the welcome, the Noise channel (`Noise`, `LinkChannel`: XXpsk3 to pair, IK to reconnect, rekeying, refusal frames), Keychain-held link keys (`LinkIdentity`), and the phone's side: transports (`LinkTransport`, Network.framework), path racing (`LinkConnector`), `PhonePairing`, `LinkRPCConnection`, `LinkSession` (reconnect, `afterSequence`, move to the local path) and `SavedMacStore`. Foundation, CryptoKit, Security and Network only; builds for macOS and iOS and is shared with Trellis Mobile (`Mobile/`, an xcodegen project). |
+| `TrellisLinkServer` | The Mac's end of mobile connect: `LinkPlan` (which addresses each switch covers), per-address listeners, `LinkServer` (limits, pairing offers, device sessions over `ControlSession`), Bonjour (`BonjourLinkAdvertiser`) and `LinkCoordinator` (follows interfaces and Tailscale). Settings → Remote Access is `DevicesModel`/`DevicesSettingsView` in TrellisUI. |
 | `TrellisRelease` | Release manifest checks, user-local CLI link planner, uninstall allow-list, release checklist. |
 | `TrellisCLI` / `TrellisCLIMain` | `trellis-cli` (installed as `trellis`): injected-effect CLI over the control socket; no token argv, no retries. |
-| Tests | `TrellisCoreTests`, `TrellisTerminalTests`, `TrellisUITests`, `TrellisControlTests`, `TrellisMCPTests`, `TrellisCLITests` (XCTest). |
+| Tests | `TrellisCoreTests`, `TrellisTerminalTests`, `TrellisUITests`, `TrellisControlTests`, `TrellisMCPTests`, `TrellisCLITests`, `TrellisLinkTests`, `TrellisLinkServerTests` (XCTest; the latter runs the real link server against the phone's code over loopback TCP). |
 
 `ThirdParty/SwiftTerm` is a vendored SwiftTerm 1.20.0 with small patches. Record any engine
-change in `ThirdParty/SwiftTerm/PATCHES.md`. Never import SwiftTerm outside `TrellisTerminal`.
+change in `ThirdParty/SwiftTerm/PATCHES.md` and regenerate its `trellis.patch`. Never import SwiftTerm outside `TrellisTerminal` (on iOS, outside
+`Mobile/TrellisMobileTerminal`); `LinkPortabilityTests` checks this. The package declares iOS 17 for Trellis Mobile, so engine
+changes must still compile for iOS (`scripts/build-ios.sh`).
 
 ## Architecture rules
 

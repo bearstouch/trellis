@@ -3,13 +3,17 @@ import PackageDescription
 
 let package = Package(
     name: "Trellis",
-    platforms: [.macOS(.v14)],
+    // iOS is declared only for TrellisLink, which Trellis Mobile (Mobile/) builds against; every other target is macOS-only.
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "TrellisCore", targets: ["TrellisCore"]),
         .library(name: "TrellisTerminal", targets: ["TrellisTerminal"]),
         .library(name: "TrellisUI", targets: ["TrellisUI"]),
         .library(name: "TrellisControl", targets: ["TrellisControl"]),
         .library(name: "TrellisMCP", targets: ["TrellisMCP"]),
+        // Mobile connect link protocol, shared by the Mac and Trellis Mobile (FR-MC); portable, Foundation only.
+        .library(name: "TrellisLink", targets: ["TrellisLink"]),
+        .library(name: "TrellisLinkServer", targets: ["TrellisLinkServer"]),
         .executable(name: "Trellis", targets: ["TrellisApp"]),
         // Installed as `trellis` by packaging; a distinct build name avoids
         // colliding with the app binary on case-insensitive volumes.
@@ -35,12 +39,15 @@ let package = Package(
         .target(name: "TrellisTerminal", dependencies: ["TrellisCore", "TrellisPOSIX", "TrellisBroker", "SwiftTerm"]),
         .target(name: "TrellisControl", dependencies: ["TrellisCore"]),
         .target(name: "TrellisMCP", dependencies: ["TrellisControl", "TrellisCore"]),
-        .target(name: "TrellisUI", dependencies: ["TrellisCore", "TrellisTerminal", "TrellisControl"]),
+        .target(name: "TrellisUI", dependencies: ["TrellisCore", "TrellisTerminal", "TrellisControl", "TrellisLink", "TrellisLinkServer"]),
         .executableTarget(
-            name: "TrellisApp", dependencies: ["TrellisUI", "TrellisTerminal", "TrellisControl", "TrellisMCP", "TrellisRelease", .product(name: "Sparkle", package: "Sparkle")],
+            name: "TrellisApp", dependencies: ["TrellisUI", "TrellisTerminal", "TrellisControl", "TrellisMCP", "TrellisLink", "TrellisLinkServer", "TrellisRelease", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .target(name: "TrellisRelease"),
+        .target(name: "TrellisLink"),
+        // The Mac's end of mobile connect: listeners, pairing and device sessions over the control protocol (FR-MC).
+        .target(name: "TrellisLinkServer", dependencies: ["TrellisLink", "TrellisControl", "TrellisCore"]),
         .target(name: "TrellisCLI", dependencies: ["TrellisControl", "TrellisCore", "TrellisRelease"]),
         .executableTarget(name: "TrellisCLIMain", dependencies: ["TrellisCLI"]),
         .testTarget(name: "TrellisCoreTests", dependencies: ["TrellisCore", "TrellisAskpass"]),
@@ -50,7 +57,9 @@ let package = Package(
         .testTarget(name: "TrellisMCPTests", dependencies: ["TrellisMCP", "TrellisControl", "TrellisCore"]),
         .testTarget(name: "TrellisCLITests", dependencies: ["TrellisCLI", "TrellisControl", "TrellisRelease"]),
         .testTarget(name: "TrellisReleaseTests", dependencies: ["TrellisRelease"]),
-        .testTarget(name: "TrellisBrokerTests", dependencies: ["TrellisBroker", "TrellisPOSIX"])
+        .testTarget(name: "TrellisBrokerTests", dependencies: ["TrellisBroker", "TrellisPOSIX"]),
+        .testTarget(name: "TrellisLinkTests", dependencies: ["TrellisLink"], exclude: ["Fixtures"]),
+        .testTarget(name: "TrellisLinkServerTests", dependencies: ["TrellisLinkServer", "TrellisLink", "TrellisControl", "TrellisCore"])
     ],
     swiftLanguageModes: [.v6]
 )

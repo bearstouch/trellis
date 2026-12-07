@@ -13,6 +13,8 @@ All tests use XCTest (`swift test`). The suite has about 310 tests and runs in r
 | `TrellisControlTests` | Framing, endpoint safety, authorization, events, fuzzing | `ControlProtocolTests`, `GrantAuthorizationTests`, `EventHubTests`, `BoundaryFuzzTests` |
 | `TrellisCLITests` | Argument parsing, exit codes, launch behavior | `CLITests` |
 | `TrellisReleaseTests` | Release manifest, CLI link planner, uninstall plan | `ReleaseTests` |
+| `TrellisLinkTests` | Mobile connect pairing codes (`lan`, `ts`), link framing and limits, pairing messages, the Noise channel and its vectors, saved Macs, the library's portability and where SwiftTerm is imported | `PairingCodeTests`, `PairingCodeTailscaleTests`, `LinkFramingTests`, `LinkChannelTests`, `SavedMacStoreTests`, `LinkPortabilityTests` |
+| `TrellisLinkServerTests` | The Mac's link server against the phone's code over loopback TCP: which addresses each switch covers, pairing, limits, choosing and changing paths, reconnecting, revoking | `LinkPlanTests`, `LinkPairingTests`, `LinkConnectionTests`, `LinkCoordinatorTests` |
 
 ## Conventions
 

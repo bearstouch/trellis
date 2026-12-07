@@ -1023,7 +1023,20 @@
          var img = image
 --- a/Sources/SwiftTerm/Buffer.swift
 +++ b/Sources/SwiftTerm/Buffer.swift
-@@ -771,9 +771,64 @@ public final class Buffer {
+@@ -213,6 +213,12 @@ public final class Buffer {
+         get { return _lines }
+     }
+ 
++    /// Trellis: every retained line, oldest first, read-only, for a mirror repaint (MC-6).
++    public var mirrorLineCount: Int { _lines.count }
++    public func mirrorLine(_ index: Int) -> BufferLine? { index >= 0 && index < _lines.count ? _lines[index] : nil }
++    /// The index of the screen's top row in `mirrorLine`.
++    public var mirrorYBase: Int { yBase }
++
+     /// Returns true if any lines in this buffer have images attached
+     public var hasAnyImages: Bool {
+         return _linesWithImagesCount > 0
+@@ -771,9 +777,64 @@ public final class Buffer {
      public var isReflowEnabled: Bool {
          return hasScrollback
      }
@@ -1088,7 +1101,7 @@
          if marginRight > newCols - 1 {
              marginRight = newCols - 1
          }
-@@ -899,6 +954,7 @@ public final class Buffer {
+@@ -899,6 +960,7 @@ public final class Buffer {
          }
          rows = newRows
          cols = newCols
@@ -1096,7 +1109,7 @@
      }
      
      /// Removes the scrollback history (the lines above the visible screen)
-@@ -912,7 +968,8 @@ public final class Buffer {
+@@ -912,7 +974,8 @@ public final class Buffer {
          lines.trimStart (count: amountToTrim)
          yBase = 0
          yDisp = 0
@@ -1106,7 +1119,7 @@
      }
  
      public func changeHistorySize (_ newScrollback: Int?)
-@@ -1135,14 +1192,15 @@ public final class Buffer {
+@@ -1135,14 +1198,15 @@ public final class Buffer {
  
              // If these lines contain the cursor don't touch them, the program will handle fixing up wrapped
              // lines with the cursor
@@ -1124,7 +1137,7 @@
              var srcLineIndex = 1
              var srcCol = 0
              while srcLineIndex < wrappedLines.count {
-@@ -1200,6 +1258,7 @@ public final class Buffer {
+@@ -1200,6 +1264,7 @@ public final class Buffer {
                  toRemove.append (countToRemove)
              }
  
@@ -1132,7 +1145,7 @@
              y += wrappedLines.count - 1
          }
  
-@@ -1366,7 +1425,7 @@ public final class Buffer {
+@@ -1366,7 +1431,7 @@ public final class Buffer {
              // wrapped lines with the cursor
              let absoluteY = yBase + self.y
  
@@ -1141,7 +1154,7 @@
                  continue
              }
  
-@@ -1407,6 +1466,7 @@ public final class Buffer {
+@@ -1407,6 +1472,7 @@ public final class Buffer {
              for line in wrappedLines {
                  line.bidiState = paragraphBidiState
              }
@@ -1606,7 +1619,46 @@
      /**
       * Returns the active buffer (either the normal buffer or the alternative buffer)
       */
-@@ -802,10 +808,17 @@ open class Terminal {
+@@ -400,6 +406,38 @@ open class Terminal {
+     public var isCurrentBufferAlternate: Bool {
+         buffer === altBuffer
+     }
++
++    /// Trellis: the state a mirror needs to repaint this terminal on another device (session.attachMirror, MC-6).
++    /// Read-only; nothing here changes the terminal.
++    public struct MirrorState {
++        /// The normal screen and its scrollback, also while the alternate screen is in use.
++        public let normalBuffer: Buffer
++        /// The pen: the attribute the next printed character gets.
++        public let attribute: Attribute
++        public let cursorHidden: Bool
++        public let applicationKeypad: Bool
++        public let originMode: Bool
++        public let wraparound: Bool
++        public let insertMode: Bool
++        public let reverseWraparound: Bool
++        public let sendFocus: Bool
++        /// The DEC private mode that selected the mouse encoding (1005, 1006, 1015, 1016); nil for the default.
++        public let mouseEncodingMode: Int?
++    }
++
++    public var mirrorState: MirrorState {
++        let encoding: Int? =
++            switch mouseProtocol {
++            case .x10: nil
++            case .utf8: 1005
++            case .sgr: 1006
++            case .urxvt: 1015
++            case .sgrPixel: 1016
++            }
++        return MirrorState(
++            normalBuffer: normalBuffer, attribute: curAttr, cursorHidden: cursorHidden, applicationKeypad: applicationKeypad, originMode: originMode,
++            wraparound: wraparound, insertMode: insertMode, reverseWraparound: reverseWraparound, sendFocus: sendFocus, mouseEncodingMode: encoding)
++    }
+     
+     // Whether the terminal is operating in application keypad mode
+     var applicationKeypad : Bool = false
+@@ -802,10 +840,17 @@ open class Terminal {
      /// to call the `installColors` method on `TerminalView`, which will
      /// both call this method, and update the display appropriately.
      ///
@@ -1626,7 +1678,7 @@
          if colors.count != 16 {
              return
          }
-@@ -1099,11 +1112,14 @@ open class Terminal {
+@@ -1099,11 +1144,14 @@ open class Terminal {
              data = []
          }
          
@@ -1644,7 +1696,7 @@
          }
          
          func unhook ()
-@@ -1180,6 +1196,28 @@ open class Terminal {
+@@ -1180,6 +1228,28 @@ open class Terminal {
      {
          parser.oscHandlers [code] = handler
      }
@@ -1673,7 +1725,7 @@
      
      func cmdSet8BitControls ()
      {
-@@ -1601,6 +1639,15 @@ open class Terminal {
+@@ -1601,6 +1671,15 @@ open class Terminal {
          return character (for: charData.code)
      }
  
@@ -1689,7 +1741,7 @@
      public func makeCharData (attribute: Attribute, code: Int32, size: Int8 = 1) -> CharData
      {
          return CharData (attribute: attribute, code: code, size: size)
-@@ -2737,7 +2784,9 @@ open class Terminal {
+@@ -2737,7 +2816,9 @@ open class Terminal {
          return true
      }
  
@@ -1700,7 +1752,7 @@
          guard let text = String(bytes: data, encoding: .ascii) else {
              return nil
          }
-@@ -3696,7 +3745,7 @@ open class Terminal {
+@@ -3696,7 +3777,7 @@ open class Terminal {
              
              for row in buffer.scrollTop...buffer.scrollBottom {
                  let line = buffer.lines [row+buffer.yBase]
@@ -1709,7 +1761,7 @@
                  line.isWrapped = false
              }
              return
-@@ -4821,6 +4870,7 @@ open class Terminal {
+@@ -4821,6 +4902,7 @@ open class Terminal {
          var bg = curAttr.bg
          var underlineStyle = curAttr.underlineStyle
          var underlineColor = curAttr.underlineColor
@@ -1717,7 +1769,7 @@
          let def = CharData.defaultAttr
  
          var i = 0
-@@ -4997,6 +5047,7 @@ open class Terminal {
+@@ -4997,6 +5079,7 @@ open class Terminal {
                  bg = def.bg
                  underlineStyle = def.underlineStyle
                  underlineColor = def.underlineColor
@@ -1725,7 +1777,7 @@
              case 1:
                  // bold text
                  style = [style, .bold]
-@@ -5016,8 +5067,8 @@ open class Terminal {
+@@ -5016,8 +5099,8 @@ open class Terminal {
                      style = [style, .underline]
                      underlineStyle = .single
                  }
@@ -1736,7 +1788,7 @@
                  style = [style, .blink]
              case 7:
                  // inverse and positive
-@@ -5099,6 +5150,12 @@ open class Terminal {
+@@ -5099,6 +5182,12 @@ open class Terminal {
              case 59:
                  // reset underline color
                  underlineColor = nil
@@ -1749,7 +1801,7 @@
                  
              default:
                  print ("Unknown SGR attribute: \(p) \(pars)")
-@@ -5109,7 +5166,8 @@ open class Terminal {
+@@ -5109,7 +5198,8 @@ open class Terminal {
                              bg: bg,
                              style: style,
                              underlineStyle: underlineStyle,
@@ -1759,7 +1811,7 @@
      }
  
      //
-@@ -6440,7 +6498,7 @@ open class Terminal {
+@@ -6440,7 +6530,7 @@ open class Terminal {
          for y in buffer.scrollTop...buffer.scrollBottom {
              let line = buffer.lines [buffer.yBase + y]
              if back {
@@ -1768,7 +1820,7 @@
              } else {
                  line.deleteCells(pos: at, n: 1, rightMargin: marginMode ? buffer.marginRight : cols-1, fillData: buffer.getNullCell(attribute: eraseAttr()))
              }
-@@ -6696,6 +6754,7 @@ open class Terminal {
+@@ -6696,6 +6786,7 @@ open class Terminal {
      {
              parser.reset ()
              resetToInitialState ()
@@ -1776,7 +1828,7 @@
      }
              
      //
-@@ -7204,6 +7263,13 @@ open class Terminal {
+@@ -7204,6 +7295,13 @@ open class Terminal {
          return linkMatch(at: location, mode: mode)?.text
      }
  
@@ -2507,7 +2559,7 @@
          }
          var attempt = 0
          while true {
-@@ -657,6 +727,68 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -657,6 +727,70 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
      }
  
@@ -2525,6 +2577,7 @@
 +    }
 +#endif
 +
++#if os(macOS)
 +    /// What the renderer emits for a visible row, built by the same code as a
 +    /// frame, for tests.
 +    func renderedRowForTesting(_ screenRow: Int) -> MetalRenderedRowForTesting? {
@@ -2572,11 +2625,12 @@
 +                                          glyphCount: data.glyphCellsGray.count + data.glyphCellsColor.count,
 +                                          cursorGlyphCount: cursorGlyphCount)
 +    }
++#endif
 +
      private func buildDrawDataPass(scale: CGFloat) -> DrawData {
          guard let terminalView = terminalView else {
  #if DEBUG
-@@ -729,8 +861,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -729,8 +863,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
              rowCache = rowCache.filter { visibleRange.contains($0.key) }
          }
  
@@ -2586,7 +2640,7 @@
          let needsFullRebuild = signatureChanged || rowCache.isEmpty
          let rebuildRange = needsFullRebuild ? visibleRange : intersect(dirtyRange, visibleRange)
  
-@@ -769,6 +900,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -769,6 +902,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
              // BufferLine instance (scrolls rotate refs in the CircularList) and
              // that line has not been mutated since we cached its draw data.
              let cacheValid = entry?.lineRef === line
@@ -2594,7 +2648,7 @@
                  && entry?.generation == lineGeneration
                  && entry?.bidiParagraphRevision == bidiParagraphRevision
              let needsRebuild = needsFullRebuild ||
-@@ -777,6 +909,13 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -777,6 +911,13 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                  (bufferingMode == .perFrameAggregated && entry?.data == nil)
              let rowBuffers: RowDrawBuffers?
              let rowData: RowDrawData
@@ -2608,7 +2662,7 @@
              if needsRebuild {
                  rowData = buildRowDrawData(row: row,
                                             buffer: buffer,
-@@ -971,7 +1110,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -971,7 +1112,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          let lineOrigin = CGPoint(x: 0, y: terminalView.bounds.height - lineOffset)
          let rowBase = lineOrigin.y + cellHeight
          let lineInfo = terminalView.buildAttributedString(row: row, line: line, cols: buffer.cols)
@@ -2617,7 +2671,7 @@
          let lineOriginPx = CGPoint(x: lineOrigin.x * scale, y: lineOrigin.y * scale)
          let cellWidthPx = cellWidth * scale
          let cellHeightPx = cellHeight * scale
-@@ -1000,7 +1139,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1000,7 +1141,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }()
          let underlinePosition = terminalView.fontSet.underlinePosition()
          let underlineThickness = max(round(scale * terminalView.fontSet.underlineThickness()) / scale, 0.5)
@@ -2625,7 +2679,7 @@
  
          if !lineInfo.boxDrawings.isEmpty || !lineInfo.blockElements.isEmpty || !lineInfo.powerlineGlyphs.isEmpty {
              let boxThicknessScale: CGFloat = 1.35
-@@ -1176,24 +1314,13 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1176,24 +1316,13 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
  
          for shaped in shapedSegments {
              for run in shaped.runs {
@@ -2654,7 +2708,7 @@
                      backgroundColor = runAttributes[.backgroundColor] as? TTColor
                  }
                      // Runs carrying the default background emit no quad: the
-@@ -1315,16 +1442,17 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1315,16 +1444,17 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
  
          for shaped in shapedSegments {
              for run in shaped.runs {
@@ -2676,7 +2730,7 @@
  
                  // Same-cell glyphs (base + combining marks) are adjacent in
                  // glyph order, so a pair of locals replaces a per-run anchor
-@@ -1335,7 +1463,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1335,7 +1465,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                      let scaledFont = scaledFontFor(font: glyphRun.font, scale: scale)
                      for i in 0..<glyphRun.glyphs.count {
                          let glyph = glyphRun.glyphs[i]
@@ -2685,7 +2739,7 @@
                              continue
                          }
                          if entry.size.width <= 0 || entry.size.height <= 0 {
-@@ -1401,26 +1529,36 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1401,26 +1531,36 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                      }
                  }
  
@@ -2737,7 +2791,7 @@
                                                  thickness: thickness,
                                                  color: underlineColorSIMD,
                                                  style: segmentStyle,
-@@ -1429,25 +1567,10 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1429,25 +1569,10 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                                                  clipRect: clipRect,
                                                  pivotY: pivotY,
                                                  output: &decorationCells)
@@ -2764,7 +2818,7 @@
                      let style = NSUnderlineStyle(rawValue: rawStyle)
                      let strikeColor = (runAttributes[.strikethroughColor] as? TTColor) ?? terminalView.effectiveNativeForegroundColor
                      let strikeColorSIMD = colorToSIMD(strikeColor)
-@@ -1459,24 +1582,26 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1459,24 +1584,26 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                      } else {
                          strikeStyle = .single
                      }
@@ -2807,7 +2861,7 @@
                                                  color: strikeColorSIMD,
                                                  style: strikeStyle,
                                                  patternScale: scale,
-@@ -1484,23 +1609,27 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1484,23 +1611,27 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                                                  clipRect: clipRect,
                                                  pivotY: pivotY,
                                                  output: &decorationCells)
@@ -2849,7 +2903,7 @@
              }
          }
  
-@@ -1575,33 +1704,33 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1575,33 +1706,33 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                             otherImageDraws: otherImageDraws)
      }
  
@@ -2907,7 +2961,7 @@
      }
  
      /// Reacts to a grow or reset that `ensureRegion` performed on `atlas`.
-@@ -1622,16 +1751,50 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1622,16 +1753,50 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
      }
  
@@ -2963,7 +3017,7 @@
          let atlasKind: GlyphAtlasKind = bitmap.isColor ? .color : .grayscale
          let atlas = atlasKind == .color ? colorAtlas : grayscaleAtlas
          let previousSize = atlas.size
-@@ -1905,7 +2068,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1905,7 +2070,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
              guard let buffer = dequeue(length: length) else {
                  return nil
              }
@@ -2972,7 +3026,7 @@
                  memcpy(buffer.contents(), raw.baseAddress!, byteCount)
              }
              frameBuffers.append(buffer)
-@@ -1966,12 +2129,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1966,12 +2131,6 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
      }
  
@@ -2985,7 +3039,7 @@
      private struct ShaperGlyphRun {
          let font: CTFont
          let glyphs: [CGGlyph]
-@@ -1986,9 +2143,18 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1986,9 +2145,18 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          let glyphCount: Int
      }
  
@@ -3005,7 +3059,7 @@
          let shaperRun: ShaperRun
      }
  
-@@ -1997,91 +2163,35 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -1997,91 +2165,35 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          let runs: [ShapedRun]
      }
  
@@ -3017,11 +3071,7 @@
 -        init(maxEntries: Int) {
 -            self.maxEntries = maxEntries
 -        }
-+    /// Colors converted to shader components, by identity: rows reuse the
-+    /// terminal's cached colors, and converting one is costly (color space
-+    /// conversion) when it happens for every run of every rebuilt row.
-+    private var simdColorCache: [ObjectIdentifier: (color: TTColor, simd: SIMD4<Float>)] = [:]
- 
+-
 -        func shape(text: String, font: CTFont) -> ShaperRun? {
 -            guard !text.isEmpty else {
 -                return nil
@@ -3045,7 +3095,11 @@
 -            guard let runs = CTLineGetGlyphRuns(line) as? [CTRun], !runs.isEmpty else {
 -                return nil
 -            }
--
++    /// Colors converted to shader components, by identity: rows reuse the
++    /// terminal's cached colors, and converting one is costly (color space
++    /// conversion) when it happens for every run of every rebuilt row.
++    private var simdColorCache: [ObjectIdentifier: (color: TTColor, simd: SIMD4<Float>)] = [:]
+ 
 -            var glyphRuns: [ShaperGlyphRun] = []
 -            var positions: [CGPoint] = []
 -            var stringIndices: [CFIndex] = []
@@ -3120,7 +3174,7 @@
          #if os(macOS)
          let rgb = color.usingColorSpace(.deviceRGB) ?? color
          var r: CGFloat = 0
-@@ -2129,7 +2239,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2129,7 +2241,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          guard let buffer = device.makeBuffer(length: byteCount, options: .storageModeShared) else {
              return (nil, 0)
          }
@@ -3129,7 +3183,7 @@
              memcpy(buffer.contents(), raw.baseAddress!, byteCount)
          }
          return (buffer, count)
-@@ -2352,7 +2462,17 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2352,7 +2464,17 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          // the CoreGraphics caret.
          let cursorColumnWidth = CGFloat(max(1, Int(buffer.lines[cursorRow][buffer.x].width)))
  
@@ -3148,7 +3202,7 @@
          let y0 = lineOriginPx.y
          let x1 = x0 + cellWidthPx * doublePosition * cursorColumnWidth
          let y1 = y0 + cellHeightPx
-@@ -2417,7 +2537,9 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2417,7 +2539,9 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
  
          let charData = buffer.lines[cursorRow][buffer.x]
          let caretTextColor = terminalView.effectiveCaretTextColor
@@ -3159,7 +3213,7 @@
              return (colorVertices, [], [])
          }
          if PowerlineRenderer.shouldRender(codePoint: UInt32(charData.code),
-@@ -2457,7 +2579,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2457,7 +2581,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          let attributes = terminalView.getAttributedValue(charData.attribute,
                                                           usingFg: terminalView.effectiveCaretColor,
                                                           andBg: caretTextColor) ?? [.font: terminalView.fontSet.normal]
@@ -3168,7 +3222,7 @@
          let ctline = CTLineCreateWithAttributedString(attributedString)
          guard let runs = CTLineGetGlyphRuns(ctline) as? [CTRun] else {
              return (colorVertices, [], [])
-@@ -2484,7 +2606,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2484,7 +2608,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
  
              for i in 0..<runGlyphsCount {
                  let glyph = runGlyphs[i]
@@ -3177,7 +3231,7 @@
                      continue
                  }
                  if entry.size.width <= 0 || entry.size.height <= 0 {
-@@ -2494,7 +2616,8 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2494,7 +2618,8 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
                  // Center the glyph under the cursor the same way as normal text so
                  // a full-width (CJK) character doesn't shift when the caret lands on it.
                  let fit = terminalView.glyphSlotFit(font: ctFont, glyph: glyph, columnWidth: max(1, Int(charData.width)))
@@ -3187,7 +3241,7 @@
                                        y: lineOrigin.y + yOffset + ctPos.y + fit.dy)
                  let pxX = basePos.x * scale + entry.bearing.x * fit.scale
                  let pxY = basePos.y * scale + entry.bearing.y * fit.scale
-@@ -2769,6 +2892,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2769,6 +2894,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
  
      private func appendUnderlineSegments(x0: CGFloat,
                                           x1: CGFloat,
@@ -3195,7 +3249,7 @@
                                           yCenter: CGFloat,
                                           thickness: CGFloat,
                                           color: SIMD4<Float>,
-@@ -2803,7 +2927,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2803,7 +2929,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
              let step = max(thickness, patternScale)
              var x = x0
              while x < x1 {
@@ -3204,7 +3258,7 @@
                  let y = baseY + amplitude * CGFloat(sin(phase))
                  let end = min(x + step, x1)
                  emitSegment(start: x, end: end, centerY: y)
-@@ -2812,11 +2936,16 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2812,11 +2938,16 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          case .dotted, .dashed:
              let segmentLength = style == .dotted ? dotLength : dashLength
              let gapLength = style == .dotted ? (dotLength * 2) : dashLength
@@ -3224,7 +3278,7 @@
              }
          case .none:
              break
-@@ -2825,7 +2954,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2825,7 +2956,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
      }
  
@@ -3233,7 +3287,7 @@
          if let raw = attributes[SwiftTermUnderlineStyleKey] as? Int,
             let style = UnderlineStyle(rawValue: UInt8(raw)) {
              return style
-@@ -2941,7 +3070,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2941,7 +3072,7 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          if shouldBlink {
              if cursorBlinkTimer == nil {
                  cursorBlinkOn = true
@@ -3242,7 +3296,7 @@
                      guard let self = self, let view = self.view else {
                          return
                      }
-@@ -2980,7 +3109,32 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -2980,7 +3111,32 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          }
      }
  
@@ -3275,7 +3329,7 @@
          if let library = device.makeDefaultLibrary(),
             libraryHasRequiredFunctions(library) {
              return library
-@@ -3081,9 +3235,14 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
+@@ -3081,9 +3237,14 @@ final class MetalTerminalRenderer: NSObject, MTKViewDelegate {
          let containerBundles = [Bundle.main, Bundle(for: MetalTerminalRenderer.self)]
              + Bundle.allBundles + Bundle.allFrameworks
          for container in containerBundles {

@@ -26,7 +26,7 @@ Tokens never go on a command line. The CLI reads the token from standard input (
 | `session.start` | Start or restart a pane with its saved launch, a default shell or an approved host | `session.start` |
 | `session.execute` | Choose what runs: processes, directories, environment, commands; read launch details, folders and commands | `session.execute` |
 | `session.input` | Send any input to a session. **Equivalent to command execution in that pane.** | `session.input` |
-| `session.output.read` | Read the screen, scrollback and output stream | `session.output.read` |
+| `session.output.read` | Read the screen, scrollback and output stream; size a session for the caller's screen while it views it (`session.setViewSize`, which resizes the program's terminal for that time) | `session.output.read` |
 | `session.close` | Stop running sessions and close containers that hold them | `session.close` |
 | `agent.control` | Start, restart and resume managed agents | *(new)* |
 | `agent.respond` | Approve, reject or reply to an agent that needs input (`agent.respond` only) | *(new; was only possible with session.input)* |
@@ -124,6 +124,8 @@ Host access stays opt-in (approved hosts, none until chosen) for every preset th
 ## Storage
 
 `grants.json` is schema 2: `{"schemaVersion": 2, "grants": [...]}`, where each grant stores its v2 `capabilities`, `preset`, `revision`, `scope` (`spaces`: `"all"`, `"created"` or IDs; `projects` and `agents`: `"all"` or IDs; `hosts`: `"all"` or `[{"hostId", "connectionRevision"}]`), `createdSpaces` (the `created` scope's members, when there are any), `createdAt`, `expiresAt` and `revokedAt`. The v1 keys (`windowScope`, `windows`, `hostID` and the v1 capability names) are read once during migration, never written. File mode, atomic replace, hash-only storage and read-only recovery are unchanged: an unreadable file, a newer `schemaVersion` or an unknown capability or scope leaves the file untouched and no grant active.
+
+Schema 3 adds paired phones and iPads ([Mobile connect](../features/mobile-connect.md), FR-MC04) and is written only while one exists; with none the file stays schema 2. A device grant has `device` (`publicKey` in base64url, `platform`, `notifications`, `lastSeenAt`, `lastPath`) instead of `tokenHash` and `expiresAt`, and may have `revokedReason` (`unseen` after 90 days without a connection, `repaired` when the same device paired again). Its private key never leaves the device and isn't stored here. A device key authenticates only through the mobile link's handshake, never on the socket or MCP, and every other rule (capabilities, scopes, revocation, edits) is the same. A release that reads only schema 2 treats a schema 3 file as newer: it shows no grants and writes nothing.
 
 A schema 1 file (a bare array with `windowScope`, from protocol 1 releases) is migrated once: it is copied byte for byte to `grants.json.v1.bak` (mode `0600`), then replaced. Every grant keeps its token, expiry and scopes and gets exactly the [mapped capabilities](migration.md#capabilities), never more; its preset is Custom and its project and agent scopes `all`. If the backup or the new file can't be written, the migrated grants still work and the next write tries again, backup first. An earlier release can't read schema 2 (it shows no grants and writes nothing); restore the backup to use the old grants there.
 

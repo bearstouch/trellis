@@ -68,6 +68,18 @@ final class Harness {
         sessions[name] = nil
     }
 
+    /// Closes the named grant's connection, as a client going away does; the next call connects again.
+    func disconnect(_ name: String) async {
+        await sessions[name]?.connectionClosed()
+        sessions[name] = nil
+    }
+
+    /// Signs the named grant in again on the connection it already has.
+    @discardableResult
+    func reauthenticate(_ name: String) async throws -> [String: Any] {
+        try await send(try XCTUnwrap(sessions[name]), "auth.authenticate", ["protocolVersion": 2, "token": tokens[name]!])
+    }
+
     /// Fresh handler state (same grants), as after an app relaunch.
     func restartInstance() {
         handler = AuthorizingControlHandler(

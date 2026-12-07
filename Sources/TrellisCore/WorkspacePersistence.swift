@@ -7,6 +7,8 @@ public struct WorkspaceSettings: Codable, Equatable, Sendable {
     public var windowFrame: String?
     public var appearance: AppearanceSettings
     public var remoteControl: RemoteControlSettings
+    /// Mobile connect's network switches and port (FR-MC06, FR-MC18); both off by default.
+    public var mobileLink = MobileLinkSettings()
     /// FR-R03, FR-R07: sessions stay in `trellis-broker` when Trellis quits. On by default, per state directory; saved as
     /// its inverse, `stopSessionsOnQuit`, so files from the opt-in era (`keepSessionsRunning`) adopt the new default.
     public var keepSessionsRunning: Bool
@@ -33,7 +35,7 @@ public struct WorkspaceSettings: Codable, Equatable, Sendable {
     }
     private enum CodingKeys: String, CodingKey {
         case shell, directory, windowFrame, appearance, remoteControl, stopSessionsOnQuit, sessionDefaultNoticePending, restoreScrollback, saveBudgetMegabytesPerHour
-        case keptSessionIdleTimeoutHours
+        case keptSessionIdleTimeoutHours, mobileLink
     }
     private enum LegacyKeys: String, CodingKey { case keepSessionsRunning }
     public init(from decoder: Decoder) throws {
@@ -65,6 +67,9 @@ public struct WorkspaceSettings: Codable, Equatable, Sendable {
         // Missing (an older file) or unknown: the default.
         let idle = (try? values.decodeIfPresent(Int.self, forKey: .keptSessionIdleTimeoutHours)) ?? nil
         keptSessionIdleTimeoutHours = KeptSessionIdleTimeout.normalized(idle ?? KeptSessionIdleTimeout.defaultHours)
+        // Unusable values turn both switches off rather than failing the workspace.
+        let link = (try? values.decodeIfPresent(MobileLinkSettings.self, forKey: .mobileLink)) ?? nil
+        mobileLink = link.flatMap { $0.isValid ? $0 : nil } ?? .init()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -79,6 +84,8 @@ public struct WorkspaceSettings: Codable, Equatable, Sendable {
         try values.encode(restoreScrollback, forKey: .restoreScrollback)
         try values.encode(saveBudgetMegabytesPerHour, forKey: .saveBudgetMegabytesPerHour)
         try values.encode(keptSessionIdleTimeoutHours, forKey: .keptSessionIdleTimeoutHours)
+        // Written only once changed, so files stay as they were for anyone who never turns mobile connect on.
+        if mobileLink != MobileLinkSettings() { try values.encode(mobileLink, forKey: .mobileLink) }
     }
 }
 

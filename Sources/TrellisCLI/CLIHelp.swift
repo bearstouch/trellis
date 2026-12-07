@@ -88,7 +88,8 @@ enum CLIHelp {
             "stop": Command("--session SESSION [--force]"),
             "input": Command("--session SESSION --text TEXT [--mode MODE]", "--session SESSION --base64 DATA [--mode MODE]"),
             "execute": Command("--session SESSION --command COMMAND [--wait [--timeout-ms N]]"),
-            "output": Command("--session SESSION --view VIEW [--cursor CURSOR] [--max-bytes N]")
+            "output": Command("--session SESSION --view VIEW [--cursor CURSOR] [--max-bytes N]"),
+            "mirror": Command("--session SESSION")
         ],
         "host": [
             "list": Command("[--query TEXT] [--tags TAGS]"),
@@ -106,7 +107,7 @@ enum CLIHelp {
                 "--agent AGENT \(agentPlacements[0]) [--directory DIR] [--resume]", "--agent AGENT \(agentPlacements[1]) [--directory DIR] [--resume]",
                 "--agent AGENT \(agentPlacements[2]) [--directory DIR] [--resume [conversation]]"),
             "restart": Command("--session SESSION [--resume [conversation]]"),
-            "respond": Command("--session SESSION --action approve|reject|reply [--text TEXT] [--expected-state STATE]"),
+            "respond": Command("--session SESSION --action approve|reject|reply [--text TEXT] [--expected-state STATE] [--expected-state-since TIME]"),
             "install": Command("--agent AGENT \(agentPlacements[0])", "--agent AGENT \(agentPlacements[1])", "--agent AGENT \(agentPlacements[2])")
         ],
         "remote": [
@@ -199,6 +200,7 @@ enum CLIHelp {
         "env": Option("KEY=VALUE", "Environment variable for the launch (repeatable; TRELLIS_ names are reserved)"),
         "expected-revision": Option("N", "Fail with CONFLICT if the revision has changed"),
         "expected-state": Option("STATE", "Answer only while the agent is in this state (default needsInput)"),
+        "expected-state-since": Option("TIME", "Answer only the state change that began at this time (the run's since)"),
         "folder": Option("DIR", "Project folder: absolute or ~/... on this Mac, relative to home on a host"),
         "force": Option("After CLOSE_PENDING and 2 seconds, end sessions that ignored the graceful request"),
         "host": Option("HOST", "Saved host UUID or exact name"),

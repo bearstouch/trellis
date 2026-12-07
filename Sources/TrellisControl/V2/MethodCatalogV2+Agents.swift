@@ -68,7 +68,8 @@ extension MethodCatalogV2 {
             params: [
                 sessionID, ParamV2("action", .string(values: ["approve", "reject", "reply"]), required: true, "approve, reject or reply."),
                 ParamV2("text", .string(maxBytes: 16_384), "reply only: one line of text, without control characters."),
-                ParamV2("expectedState", .string(values: agentStateNames), "Answer only while the run is in this state; default needsInput.")
+                ParamV2("expectedState", .string(values: agentStateNames), "Answer only while the run is in this state; default needsInput."),
+                ParamV2("expectedStateSince", .string(maxBytes: 64), "Answer only the state change that began at this time (the run's or agent.state's since).")
             ], anyOf: [[.agentRespond, .sessionInput]], resources: [ResourceRuleV2(.session, "sessionId")],
             effect: .mutating(revision: .resource(param: "sessionId"), destructive: true), errors: [.invalidState, .remoteDisconnected]),
         MethodSpecV2(

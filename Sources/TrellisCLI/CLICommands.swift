@@ -84,7 +84,8 @@ enum CLICommands {
             "stop": spec("session.stop", ["session"], switches: ["force"], required: ["session"]),
             "input": spec("session.sendInput", ["session", "text", "base64", "mode"], required: ["session"]),
             "execute": spec("session.execute", ["session", "command", "timeout-ms"], switches: ["wait"], required: ["session", "command"]),
-            "output": spec("session.readOutput", ["session", "view", "cursor", "max-bytes"], required: ["session", "view"])
+            "output": spec("session.readOutput", ["session", "view", "cursor", "max-bytes"], required: ["session", "view"]),
+            "mirror": spec("session.attachMirror", ["session"], required: ["session"])
         ],
         "host": [
             "list": spec("host.list", ["query", "tags"]),
@@ -101,7 +102,7 @@ enum CLICommands {
             "start": spec(
                 "agent.start", agentPlacement.union(["agent", "directory"]), switches: ["resume"], switchWords: ["resume": ["conversation"]], required: ["agent"]),
             "restart": spec("agent.restart", ["session"], switches: ["resume"], switchWords: ["resume": ["conversation"]], required: ["session"]),
-            "respond": spec("agent.respond", ["session", "action", "text", "expected-state"], required: ["session", "action"]),
+            "respond": spec("agent.respond", ["session", "action", "text", "expected-state", "expected-state-since"], required: ["session", "action"]),
             "install": spec("agent.install", agentPlacement.union(["agent"]), required: ["agent"])
         ],
         "remote": [
@@ -158,7 +159,10 @@ enum CLICommands {
     ]
 
     /// Catalog methods no CLI command calls, with why.
-    static let uncovered: [String: String] = ["events.unsubscribe": "a subscription ends with the CLI's connection"]
+    static let uncovered: [String: String] = [
+        "events.unsubscribe": "a subscription ends with the CLI's connection",
+        "session.setViewSize": "a view size is given back when the connection that set it closes"
+    ]
 
     /// Commands and flags from protocol 1, refused with what replaced them rather than as unknown words.
     static let removedNouns: [String: String] = ["window": "The window noun was removed; use space."]

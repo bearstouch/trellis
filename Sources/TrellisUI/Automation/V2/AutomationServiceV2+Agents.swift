@@ -313,6 +313,10 @@ extension AutomationServiceV2 {
         guard reducer.state.rawValue == expected else {
             throw Self.invalidState("The agent is \(reducer.state.rawValue), not \(expected), so nothing was sent. Read the run again.", state: reducer.state.rawValue)
         }
+        // The state change the caller saw, named by its time: a newer prompt in the same state is a different change (FR-MC14).
+        if let seen = try p.optionalString("expectedStateSince"), model.agentStateSince[pane.id].map(ConventionsV2.timestamp) != seen {
+            throw Self.invalidState("The agent's state changed after \(seen), so nothing was sent. Read the run again.", state: reducer.state.rawValue)
+        }
         try send(sessionID, data, paste: false)
         // Return answers as the user's own Return would (FR-AG11); Escape only dismisses.
         if action != "reject" { model.applyAgentSignal(.inputSubmitted, paneID: pane.id) }

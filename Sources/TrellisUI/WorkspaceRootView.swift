@@ -1233,11 +1233,13 @@ struct NativeTerminalSurface: NSViewRepresentable {
     @Environment(\.terminalRowsHeld) private var rowsHeld
     func makeNSView(context: Context) -> TerminalContainerView {
         let container = TerminalContainerView()
+        container.native = terminal
         container.display(terminal.view, focused: isFocused)
         return container
     }
     func updateNSView(_ view: TerminalContainerView, context: Context) {
         view.holdRows(rowsHeld)
+        view.native = terminal
         view.display(terminal.view, focused: isFocused)
     }
 }
@@ -1256,6 +1258,8 @@ extension EnvironmentValues {
 final class TerminalContainerView: NSView {
     private var wasFocused = false
     private var desiredTerminal: NSView?
+    /// The hosted terminal's model, for a viewer's grid (FR-MC21).
+    weak var native: NativeTerminal?
     /// The strips above and below the rows, painted with the terminal's background: under a translucent background
     /// (FR-TH10) nothing else paints them, so they would show as lighter bands.
     let gapAbove = NSView(), gapBelow = NSView()
@@ -1279,6 +1283,18 @@ final class TerminalContainerView: NSView {
         guard let terminal = hostedTerminal else { return }
         let above = heldAbove.map { min($0, bounds.height) }
         let room = NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height - (above ?? 0))
+        if native?.view === terminal, let size = native?.viewerFrameSize(inPane: room.size) {
+            // FR-MC21: a viewer's grid, from the top left like the viewer's own screen; the rest of the pane stays empty.
+            // The frame is set once and doesn't follow the pane: passing through the pane's own grid would resize the
+            // program, and the viewer's mirror, twice at every layout.
+            terminal.autoresizingMask = []
+            terminal.frame = NSRect(x: room.minX, y: room.maxY - size.height, width: size.width, height: size.height)
+            gapBelow.frame = NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(0, terminal.frame.minY - bounds.minY))
+            gapBelow.isHidden = gapBelow.frame.height <= 0
+            paintRowGaps()
+            return
+        }
+        terminal.autoresizingMask = [.width, .height]
         terminal.frame = room
         guard let grid = terminal as? TerminalView else { return }
         let gridHeight = grid.getOptimalFrameSize().height
@@ -1295,8 +1311,11 @@ final class TerminalContainerView: NSView {
     }
     private func attach(_ terminal: NSView) {
         subviews.forEach { $0.removeFromSuperview() }
-        terminal.frame = bounds
-        terminal.autoresizingMask = [.width, .height]
+        // Under a viewer's grid (FR-MC21) the terminal keeps its size until `layout` places it.
+        if native?.view !== terminal || native?.viewerGrid == nil {
+            terminal.frame = bounds
+            terminal.autoresizingMask = [.width, .height]
+        }
         addSubview(terminal)
         gaps.forEach { addSubview($0) }
         // Themes, previews, opacity and OSC 11 all set the grid's layer background; follow them.

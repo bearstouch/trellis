@@ -88,3 +88,5 @@ nav:
       - CLI: api/cli.md
       - MCP server: api/mcp.md
       - Migration from v1: api/migration.md
+  - Privacy:
+      - Trellis Mobile: privacy/mobile.md

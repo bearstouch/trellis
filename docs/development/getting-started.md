@@ -52,7 +52,7 @@ Formatting uses the toolchain's `swift format` with the repo's `.swift-format`: 
 | `swift run Trellis` | Runs against your **real** workspace |
 | `swift run Trellis --state-directory /abs/path` | Uses a separate workspace and theme library. Recommended. |
 | `swift run Trellis --fixture` | Starts an isolated demo window whose fixed shell exits with code 7. The window stays open for inspection. Without `--state-directory` it uses a new empty workspace in `$TMPDIR` (left for the system to clean up), never your dev workspace. Quitting it ends its sessions, whatever **Stop sessions when Trellis quits** says, so scripted runs leave nothing behind. |
-| `swift run Trellis --no-mcp` | Never starts the MCP server for this launch, whatever Settings → Remote Control says. `--fixture` implies it. |
+| `swift run Trellis --no-mcp` | Never starts the MCP server for this launch, whatever Settings → Remote Access says. `--fixture` implies it. |
 | `scripts/run-feasibility.sh` | Assembles `.build/Trellis.app`, ad-hoc signs and verifies it, and opens it. Use it when you need a real bundle (icon, Info.plist, resources). |
 | `scripts/run-feasibility.sh --build-only` | Same, without opening a window |
 
@@ -96,13 +96,16 @@ scripts/generate-app-icon.sh                  # regenerate icons from Design/App
 Sources/
   TrellisCore/       engine-independent domain: store, command service, persistence, themes
   TrellisPOSIX/      small C target for PTY and process-group spawning
-  TrellisTerminal/   all SwiftTerm-specific code (the only place SwiftTerm is imported)
+  TrellisTerminal/   all SwiftTerm-specific code (the only place SwiftTerm is imported on the Mac)
   TrellisUI/         SwiftUI/AppKit views, AppWorkspaceModel, Automation/V2 (the API adapter)
   TrellisControl/    local JSON-RPC server, framing, grants, events
   TrellisMCP/        optional MCP server (HTTP) over the same authorizer
   TrellisApp/        app entry point, menus, launch arguments
   TrellisRelease/    release manifest, CLI link planner, uninstall allow-list
   TrellisCLI/        `trellis` CLI logic (TrellisCLIMain is the executable)
+  TrellisLink/       mobile connect link protocol, portable (macOS and iOS), shared with Trellis Mobile
+  TrellisLinkServer/ the Mac's end of mobile connect: listeners, pairing, Bonjour, device sessions
+Mobile/              Trellis Mobile (iOS): xcodegen spec, app, and its SwiftTerm module; build with scripts/build-ios.sh
 Tests/               one XCTest target per module
 ThirdParty/SwiftTerm vendored SwiftTerm 1.20.0 plus recorded patches
 docs/                this documentation, including schemas and the release guide

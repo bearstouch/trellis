@@ -161,8 +161,11 @@ public actor EventHubV2 {
         var draft = draft
         let last = slots[key]?.data
         if draft.type == "agent.state", let previous = last?["state"] {
-            // Clients see transitions between the states they were sent, never intermediate ones they weren't.
-            guard previous != draft.data["state"] else { return nil }
+            // Clients see transitions between the states they were sent, never intermediate ones they weren't. A return to the
+            // same state with a newer `since` (needsInput, working, needsInput within one window) is a new prompt, and a
+            // client answering with `expectedStateSince` needs it: it goes out with `previous` equal to `state` (FR-MC14).
+            let since = draft.data["since"]
+            guard previous != draft.data["state"] || (since != nil && since != last?["since"]) else { return nil }
             draft.data["previous"] = previous
         } else if let last, last == draft.data {
             return nil

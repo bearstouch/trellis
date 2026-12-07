@@ -5,6 +5,8 @@ import SwiftUI
 import TrellisControl
 import TrellisCore
 import TrellisMCP
+import TrellisLink
+import TrellisLinkServer
 import TrellisRelease
 import TrellisTerminal
 import TrellisUI
@@ -44,11 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private let identity: AppInstanceIdentity
 
+    private let link: LinkComponents
+
     init(
         model: AppWorkspaceModel, hosts: HostListModel, projects: ProjectListModel, control: ControlServer, mcp: MCPServer, grants: GrantListModel,
-        identity: AppInstanceIdentity
+        identity: AppInstanceIdentity, link: LinkComponents
     ) {
         self.model = model; self.hosts = hosts; self.projects = projects; self.control = control; self.mcp = mcp; self.grants = grants; self.identity = identity
+        self.link = link
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -139,6 +144,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             sharing = TailscaleSharing(controller: tailscale, server: mcp) { [weak model] state in
                 Task { @MainActor in model?.tailscaleShareState = state }
             }
+        }
+        // Fixture launches never listen for phones.
+        let linkBlocked = CommandLine.arguments.contains("--fixture")
+        model.onMobileLinkSettingsChanged = { [link] settings in
+            Task { await link.coordinator.apply(linkBlocked ? MobileLinkSettings() : settings) }
         }
         model.onRemoteControlSettingsChanged = { [weak self] settings in
             guard let self else { return }
@@ -261,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        control.stop(); mcp.stop(); model.askpass?.stop(); model.removeScratchpadRunFiles(); model.stopAgentHooks()
+        control.stop(); mcp.stop(); link.server.stop(); model.keepAwake.release(); model.askpass?.stop(); model.removeScratchpadRunFiles(); model.stopAgentHooks()
         // While Trellis is closed another program could take the port, so the tailnet entry goes too.
         if let sharing { Self.wait(seconds: 3) { await sharing.shutdown() } }
     }
@@ -767,9 +777,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             panel.title = L("Settings")
             panel.contentMinSize = NSSize(width: 860, height: 620)
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: AppSettingsView(model: model, grants: grants, hosts: hosts, updates: updates))
+            panel.contentView = NSHostingView(rootView: AppSettingsView(model: model, grants: grants, hosts: hosts, updates: updates, devices: link.devices))
             settingsCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.model.cancelThemePreview() }
+                // Closing Settings retires the pairing code on show and declines a request waiting on its sheet (MC-8).
+                MainActor.assumeIsolated {
+                    self?.model.cancelThemePreview(); self?.link.devices.endPairing()
+                }
             }
             settingsWindow = panel
         }
@@ -976,6 +989,22 @@ struct TrellisMain {
                 grants: grantStore, domain: AutomationServiceV2(model: model, hosts: hosts, projects: projects, instanceID: instanceID), events: events)
             let control = ControlServer(endpoint: ControlEndpoint(stateDirectory: directory), handler: handler, instanceID: instanceID)
             let mcp = MCPServer(handler: handler, serverVersion: AppVersion.bundled ?? "development")
+            // Mobile connect (FR-MC): off until Settings → Remote Access turns a path on; the link key is read only then (MC-3).
+            let link = LinkServer(
+                handler: handler, grants: grantStore, instanceID: instanceID,
+                loadKey: { hasPairedDevices in try LinkIdentityStore(keychain: SystemLinkKeychain(policy: .mac)).loadOrCreate(hasPairedPeers: hasPairedDevices) })
+            let linkTailscale = TailscaleController(runner: TailscaleCLI())
+            let linkStatus = LinkStatusRelay()
+            let linkCoordinator = LinkCoordinator(
+                server: link, tailscale: { if case .success(let status) = await linkTailscale.status() { status } else { nil } },
+                // Loaded first: an unloaded store reads as "nothing paired", which would let a missing key be replaced.
+                hasPairedDevices: {
+                    await grantStore.ensureLoaded()
+                    return await grantStore.grants.contains { $0.isDevice && $0.revokedAt == nil }
+                },
+                report: { status in Task { @MainActor in linkStatus.devices?.update(status: status) } })
+            let devices = DevicesModel(server: link, store: grantStore) { await linkCoordinator.apply($0) }
+            linkStatus.devices = devices
             let forwarder = EventForwarder(
                 hub: events, instanceID: instanceID,
                 delivered: { closed in await grantStore.forgetCreatedSpaces(closed) })
@@ -1001,7 +1030,7 @@ struct TrellisMain {
                 forwarder.send(.output(session: session, space: space, data: data, next: next))
             }
             Task {
-                await events.setDelivery { connection, data in control.push(data, to: connection) }
+                await events.setDelivery { connection, data in control.push(data, to: connection) || link.push(data, to: connection) }
                 // Once only: an early client may already have loaded (and since changed) the grants.
                 await grantStore.ensureLoaded()
                 // Revocation disconnects clients and ends their subscriptions at once.
@@ -1009,7 +1038,11 @@ struct TrellisMain {
                     Task {
                         await events.removeGrant(grantID)
                         await mcp.closeSessions(grantID: grantID)
-                        control.closeConnections(await handler.connections(for: grantID))
+                        let connections = await handler.connections(for: grantID)
+                        control.closeConnections(connections)
+                        // A revoked phone is cut off at once (MC-10).
+                        link.closeConnections(connections)
+                        await devices.refresh()
                     }
                 }
                 // Narrowing applies at once (permissions.md#editing-grants): subscriptions that lost access end, MCP sessions
@@ -1019,13 +1052,18 @@ struct TrellisMain {
                     Task {
                         await events.grantEdited(edit.new, narrowed: edit.change.narrows)
                         guard edit.change.narrows else { return }
+                        // A view size (FR-MC21) set under the wider grant is given back, on the socket too.
+                        await handler.grantNarrowed(edit.new.id)
                         await mcp.closeSessions(grantID: edit.new.id)
+                        // A phone reconnects at once and signs in under the narrower grant (MC-10).
+                        link.closeConnections(await handler.connections(for: edit.new.id))
                     }
                 }
             }
             projects.onProjectsChanged = { forwarder.send(.live(EventDraftV2.projectChanges($0, $1))) }
             let delegate = AppDelegate(
-                model: model, hosts: hosts, projects: projects, control: control, mcp: mcp, grants: GrantListModel(store: grantStore), identity: identity)
+                model: model, hosts: hosts, projects: projects, control: control, mcp: mcp, grants: GrantListModel(store: grantStore), identity: identity,
+                link: LinkComponents(server: link, coordinator: linkCoordinator, devices: devices))
             app.delegate = delegate
             app.run()
             withExtendedLifetime(delegate) {}
@@ -1034,4 +1072,17 @@ struct TrellisMain {
             alert.runModal()
         }
     }
+}
+
+/// Mobile connect's parts, owned by the app delegate (FR-MC).
+struct LinkComponents {
+    let server: LinkServer
+    let coordinator: LinkCoordinator
+    let devices: DevicesModel
+}
+
+/// Hands the coordinator's status to Settings → Remote Access, which is made after the coordinator.
+@MainActor
+final class LinkStatusRelay: Sendable {
+    weak var devices: DevicesModel?
 }

@@ -85,6 +85,45 @@ final class AutomationV2AgentTests: XCTestCase {
 
     // MARK: Start, runs, respond, restart
 
+    /// MC-5/MC-23: `expectedStateSince` names one state change, so an answer meant for a prompt the agent has since
+    /// replaced with a newer one in the same state writes nothing.
+    func testExpectedStateSinceAnswersOnlyThatStateChange() async throws {
+        let (v, space, _) = try await makeHarness()
+        defer { v.cleanUp() }
+        final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        v.model.activityNow = { clock.now }
+        let started = try await v.ok("agent.start", ["agentId": "echo", "placement": ["kind": "tab", "spaceId": space]])
+        let session = try XCTUnwrap(object(started, "run")["sessionId"] as? String), agentPane = try XCTUnwrap(object(started, "pane")["id"] as? String)
+        let id = try XCTUnwrap(UUID(uuidString: session))
+        try await waitFor("the agent runs") { self.text(v, agentPane).contains("FAKE-AGENT-UP") }
+        func since() async throws -> String {
+            let runs = try await v.ok("agent.runs", ["spaceId": space])
+            return try XCTUnwrap((runs["runs"] as? [[String: Any]])?.first?["since"] as? String)
+        }
+
+        clock.now += 1; v.model.receiveAgentEvent(sessionID: id, event: "needs-input")
+        let firstPrompt = try await since()
+        clock.now += 1; v.model.receiveAgentEvent(sessionID: id, event: "working")
+        clock.now += 1; v.model.receiveAgentEvent(sessionID: id, event: "needs-input")
+        let secondPrompt = try await since()
+        XCTAssertNotEqual(firstPrompt, secondPrompt)
+        let screen = text(v, agentPane)
+
+        // The race: needs input again, but for a newer prompt, so the old answer is refused and writes nothing.
+        let stale = try await v.call("agent.respond", ["sessionId": session, "action": "approve", "expectedStateSince": firstPrompt])
+        XCTAssertEqual(errorCode(stale), "INVALID_STATE")
+        XCTAssertEqual(details(stale)?["state"] as? String, "needsInput")
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(text(v, agentPane), screen, "A refused answer sends nothing")
+        XCTAssertEqual(v.model.agentStates[try paneID(agentPane)]?.state, .needsInput)
+
+        // The current state change is answered, exactly once.
+        let approved = try await v.ok("agent.respond", ["sessionId": session, "action": "approve", "expectedStateSince": secondPrompt])
+        XCTAssertEqual(approved["acceptedBytes"] as? Int, 2)
+        try await waitFor("the approval arrives") { self.text(v, agentPane).contains("[31][0d]") }
+    }
+
     func testStartRespondAndRestartDriveTheRealAgentPane() async throws {
         let (v, space, source) = try await makeHarness()
         defer { v.cleanUp() }
@@ -436,6 +475,10 @@ final class AutomationV2AgentTests: XCTestCase {
         v.model.receiveAgentEvent(sessionID: session, event: "needs-input")
         let state = try await events.first("agent.state", grant, after: after, since: since)
         XCTAssertEqual(data(state.event)["state"] as? String, "needsInput")
+        // MC-5: the event's `since` is the run's own state-change time, exactly as agent.runs reports it.
+        let runs = try await v.ok("agent.runs", ["state": "needsInput"])
+        let run = try XCTUnwrap((runs["runs"] as? [[String: Any]])?.first { $0["sessionId"] as? String == session.uuidString.lowercased() })
+        XCTAssertEqual(data(state.event)["since"] as? String, try XCTUnwrap(run["since"] as? String))
         v.model.terminals.values.first { $0.sessionID == session }?.requestTermination(force: true)
         let ended = try await events.first("agent.ended", grant, after: after, since: since)
         XCTAssertEqual(data(ended.event)["agentId"] as? String, "echo")

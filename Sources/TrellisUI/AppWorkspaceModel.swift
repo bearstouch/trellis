@@ -246,6 +246,24 @@ public final class AppWorkspaceModel: ObservableObject {
         return RemoteControlSettings.endpointURL(address: address, port: remoteControl.port)
     }
 
+    /// Mobile connect's switches and port (FR-MC06, FR-MC18); saved with the workspace, applied by the app.
+    @Published public private(set) var mobileLink = MobileLinkSettings()
+    /// Called after a committed or restored change; the app moves the link's listeners.
+    public var onMobileLinkSettingsChanged: ((MobileLinkSettings) -> Void)?
+
+    /// Invalid settings keep the previous ones unchanged.
+    @discardableResult
+    public func applyMobileLink(_ settings: MobileLinkSettings) -> Bool {
+        guard settings.isValid else { return false }
+        guard settings != mobileLink else { return true }
+        let previous = mobileLink
+        mobileLink = settings
+        scheduleWorkspaceSave()
+        updateKeepAwake()
+        if settings.movesListeners(from: previous) { onMobileLinkSettingsChanged?(settings) }
+        return true
+    }
+
     /// Invalid settings keep the previous ones (and the running server) unchanged.
     @discardableResult
     public func applyRemoteControl(_ settings: RemoteControlSettings) -> Bool {
@@ -423,11 +441,16 @@ public final class AppWorkspaceModel: ObservableObject {
         didSet {
             guard agentStates != oldValue else { return }
             noteAgentStateTimes(from: oldValue)
+            updateKeepAwake()
             if onLiveEvents != nil { liveAgentsChanged(from: oldValue) }
         }
     }
     /// When each pane's agent entered its current state (an agent run's `since`); runtime only.
     var agentStateSince: [UUID: Date] = [:]
+    /// FR-MC21: each session's viewer sizes, oldest first; the last applies. Never saved.
+    var viewerSizes: [UUID: [ViewerSize]] = [:]
+    /// Keeps the Mac awake while an agent works, when asked (MC-24); injected so tests see each begin and end.
+    public var keepAwake = KeepAwake()
     /// FR-AG07: whether each agent is on this Mac's login PATH, by agent ID; only ever from a check.
     @Published public internal(set) var agentAvailability: [String: AgentAvailability] = [:] {
         didSet { if onLiveEvents != nil, agentAvailability != oldValue { liveAvailabilityChanged(from: oldValue) } }
@@ -923,6 +946,8 @@ public final class AppWorkspaceModel: ObservableObject {
         defaultShell = restored.settings.shell; defaultDirectory = restored.settings.directory
         appearance = restored.settings.appearance
         remoteControl = restored.settings.remoteControl
+        mobileLink = restored.settings.mobileLink
+        updateKeepAwake()
         keepSessionsRunning = restored.settings.keepSessionsRunning
         sessionDefaultNoticePending = restored.settings.sessionDefaultNoticePending
         restoreScrollback = restored.settings.restoreScrollback
@@ -931,6 +956,7 @@ public final class AppWorkspaceModel: ObservableObject {
         keptSessionIdleTimeoutHours = restored.settings.keptSessionIdleTimeoutHours
         applyKeptSessionIdleTimeout()
         onRemoteControlSettingsChanged?(remoteControl)
+        onMobileLinkSettingsChanged?(mobileLink)
         reconcileThemeSelections()
         refreshEffectiveTheme()
         restoredWindowFrame = restored.settings.windowFrame
@@ -1044,6 +1070,7 @@ public final class AppWorkspaceModel: ObservableObject {
             keepSessionsRunning: keepSessionsRunning, restoreScrollback: restoreScrollback, saveBudgetMegabytesPerHour: saveBudgetMegabytesPerHour,
             keptSessionIdleTimeoutHours: keptSessionIdleTimeoutHours)
         settings.sessionDefaultNoticePending = sessionDefaultNoticePending
+        settings.mobileLink = mobileLink
         do {
             let written = try await persistence.save(snapshotForSave(), settings: settings, sequence: saveGeneration)
             writeBudget.record(written, at: activityNow())
@@ -1806,6 +1833,14 @@ public final class AppWorkspaceModel: ObservableObject {
         terminal.onProgress = { [weak self, weak terminal] report in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
             self.applyProgress(report, paneID: pane.id)
+        }
+        terminal.onUseAppSize = { [weak self, weak terminal] in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.useAppSize(sessionID: terminal.sessionID)
+        }
+        terminal.onResized = { [weak self, weak terminal] columns, rows in
+            guard let self, let terminal, self.terminals[pane.id] === terminal else { return }
+            self.liveSessionResized(paneID: pane.id, columns: columns, rows: rows)
         }
         terminal.onProgramStatus = { [weak self, weak terminal] message in
             guard let self, let terminal, self.terminals[pane.id] === terminal else { return }

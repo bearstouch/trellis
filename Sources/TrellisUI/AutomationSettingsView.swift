@@ -19,8 +19,9 @@ public final class GrantListModel: ObservableObject {
         case failed(GrantError, applied: Bool)
     }
 
+    /// Token grants only: paired devices are listed in Settings → Remote Access (FR-MC05).
     public func refresh() async {
-        grants = await store.grants.sorted { $0.createdAt > $1.createdAt }
+        grants = await store.grants.filter { !$0.isDevice }.sorted { $0.createdAt > $1.createdAt }
         now = await store.currentDate()
     }
 
@@ -73,6 +74,8 @@ public final class GrantListModel: ObservableObject {
         case .readOnly: L("grants.json could not be read, so it was left untouched and no grant is active. Move it aside to manage grants.")
         case .confirmationRequired: L("This change gives the grant more access and needs your confirmation.")
         case .conflict: L("The grant changed while you were editing it. Close the sheet and edit it again.")
+        case .invalidKey: L("The device's key isn't valid. Pair it again.")
+        case .notADeviceCapability: L("A paired device can't be given that capability.")
         }
     }
 }

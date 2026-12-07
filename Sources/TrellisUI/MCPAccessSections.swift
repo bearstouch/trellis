@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 import TrellisCore
 
-/// Settings → Remote Control: the MCP server's switch, interface and port
+/// Settings → Remote Access, **MCP server**: the server's switch, interface and port
 /// (FR-RC01–FR-RC04), and sharing over Tailscale (FR-RC05–FR-RC09). Edits are a
 /// draft until Apply; a non-loopback address or wider tailnet access needs an
-/// explicit confirmation first.
-struct RemoteControlSettingsView: View {
+/// explicit confirmation first. Sections only: `RemoteAccessSettingsView` puts them in its form.
+struct MCPAccessSections: View {
     @ObservedObject var model: AppWorkspaceModel
     var showAutomation: (() -> Void)?
     @State private var draft = RemoteControlSettings()
@@ -34,10 +34,24 @@ struct RemoteControlSettingsView: View {
     private var portValid: Bool { RemoteControlSettings.portRange.contains(UInt16(clamping: port)) && port <= 65_535 }
     private var devicesValid: Bool { !restrictDevices || !draft.allowedDevices.isEmpty }
 
+    init(model: AppWorkspaceModel, showAutomation: (() -> Void)?) {
+        self.model = model; self.showAutomation = showAutomation
+        let settings = model.remoteControl
+        _draft = State(initialValue: settings); _port = State(initialValue: Int(settings.port))
+        _restrictDevices = State(initialValue: !settings.allowedDevices.isEmpty)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            form
-            SettingsFooter(message: message) {
+        serverSection
+        tailscaleSection
+        applySection
+        statusSection
+    }
+
+    /// The draft's Apply, right under what it applies, so it never reads as applying the phone sections above.
+    private var applySection: some View {
+        Section {
+            LabeledContent {
                 Button(L("Apply")) {
                     let settings = candidate
                     let alreadyExposed = model.remoteControl.mcpEnabled && model.remoteControl.bindAddress == settings.bindAddress
@@ -50,28 +64,35 @@ struct RemoteControlSettingsView: View {
                     }
                 }
                 .disabled(!portValid || !devicesValid || !candidate.isValid || (candidate == model.remoteControl && !retryable))
+            } label: {
+                SettingsLabel(message ?? L("Changes to the MCP server take effect when you apply them."))
+                    .accessibilityIdentifier("settings.result")
             }
         }
-        .alert(L("Allow connections from the network?"), isPresented: $confirmingNetwork) {
-            Button(L("Cancel"), role: .cancel) {}
-            Button(L("Allow Network Access"), role: .destructive) { commit(candidate) }
-        } message: {
-            Text(
-                L("Devices that can reach %@ will be able to connect. Anyone who obtains a grant token can then control terminals within that grant. Traffic is not encrypted.", draft.bindAddress)
-            )
-        }
-        .alert(L("Share with your tailnet?"), isPresented: $confirmingTailnet) {
-            Button(L("Cancel"), role: .cancel) {}
-            Button(L("Share"), role: .destructive) { commit(candidate) }
-        } message: {
-            Text(tailnetConfirmation)
-        }
-        .onAppear {
-            interfaces = model.networkInterfaces()
-            reset(to: model.remoteControl)
-            refreshTailscale()
-        }
-        .onChange(of: model.remoteControl) { _, value in reset(to: value) }
+    }
+
+    /// The sections' alerts, on one row: a macOS form builds every row up front, so the row lives as long as the pane.
+    private func presenting(_ row: some View) -> some View {
+        row
+            .alert(L("Allow connections from the network?"), isPresented: $confirmingNetwork) {
+                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Allow Network Access"), role: .destructive) { commit(candidate) }
+            } message: {
+                Text(
+                    L("Devices that can reach %@ will be able to connect. Anyone who obtains a grant token can then control terminals within that grant. Traffic is not encrypted.", draft.bindAddress)
+                )
+            }
+            .alert(L("Share with your tailnet?"), isPresented: $confirmingTailnet) {
+                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Share"), role: .destructive) { commit(candidate) }
+            } message: {
+                Text(tailnetConfirmation)
+            }
+            .onAppear {
+                interfaces = model.networkInterfaces()
+                refreshTailscale()
+            }
+            .onChange(of: model.remoteControl) { _, value in reset(to: value) }
     }
 
     /// Spoken and visible, not color-only: how far the chosen address reaches.
@@ -82,58 +103,58 @@ struct RemoteControlSettingsView: View {
             : L("Other devices on the network can reach this server. Requests use plain HTTP, so grant tokens are sent unencrypted.")
     }
 
-    private var form: some View {
-        Form {
-            Section(L("MCP server")) {
+    private var serverSection: some View {
+        Section(L("MCP server")) {
+            presenting(
                 Toggle(isOn: $draft.mcpEnabled) {
                     SettingsLabel(
                         L("Enable MCP server"),
                         help: L("Lets agents such as Claude Code control Trellis through the Model Context Protocol. Each agent signs in with an automation grant token, and the grant limits what it can do."))
-                }
-                Picker(selection: $draft.bindAddress) {
-                    ForEach(addressOptions, id: \.address) { Text($0.label).tag($0.address) }
-                } label: {
-                    SettingsLabel(L("Listen on"), help: exposureNote, helpColor: draft.isLoopback ? nil : model.themeColor(.warning))
-                }
-                .accessibilityHint(L("The network address the MCP server accepts connections on."))
-                LabeledContent {
-                    TextField(L("Port"), value: $port, format: .number.grouping(.never))
-                        .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 90)
-                        .accessibilityLabel(L("Port"))
-                } label: {
-                    SettingsLabel(
-                        L("Port (1024–65535)"), help: portValid ? nil : L("Use a port from 1024 to 65535."),
-                        helpColor: portValid ? nil : model.themeColor(.warning))
-                }
+                })
+            Picker(selection: $draft.bindAddress) {
+                ForEach(addressOptions, id: \.address) { Text($0.label).tag($0.address) }
+            } label: {
+                SettingsLabel(L("Listen on"), help: exposureNote, helpColor: draft.isLoopback ? nil : model.themeColor(.warning))
             }
-            tailscaleSection
-            Section {
-                statusRow
-                if let text = shareStatusText { shareStatusRow(text) }
-                LabeledContent {
-                    HStack {
-                        Button(L("Copy Endpoint URL")) { copy(model.remoteControlClientURL) }
-                            .disabled(!model.remoteControl.mcpEnabled)
-                        Menu(L("Copy Client Setup")) {
-                            Button(L("Claude Code command")) { copy(MCPClientSetup.claudeCode.snippet(url: model.remoteControlClientURL)) }
-                            Button(L("Codex (config.toml)")) { copy(MCPClientSetup.codex.snippet(url: model.remoteControlClientURL)) }
-                            Button(L("OpenCode command")) { copy(MCPClientSetup.opencode.snippet(url: model.remoteControlClientURL)) }
-                            Button(L("Generic MCP JSON")) { copy(MCPClientSetup.json.snippet(url: model.remoteControlClientURL)) }
-                        }
-                        .fixedSize()
-                        .disabled(!model.remoteControl.mcpEnabled)
-                    }
-                } label: {
-                    SettingsLabel(
-                        L("Agents need a grant token."),
-                        help: L("Replace <TOKEN> with a grant token, or set TRELLIS_TOKEN for Codex. Tokens are shown only once, when the grant is created."))
-                }
-                if let showAutomation { Button(L("Create a grant in Automation…"), action: showAutomation).buttonStyle(.link) }
-            } header: {
-                Text(L("Status"))
+            .accessibilityHint(L("The network address the MCP server accepts connections on."))
+            LabeledContent {
+                TextField(L("Port"), value: $port, format: .number.grouping(.never))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                    .accessibilityLabel(L("Port"))
+            } label: {
+                SettingsLabel(
+                    L("Port (1024–65535)"), help: portValid ? nil : L("Use a port from 1024 to 65535."),
+                    helpColor: portValid ? nil : model.themeColor(.warning))
             }
         }
-        .settingsFormStyle()
+    }
+
+    private var statusSection: some View {
+        Section {
+            statusRow
+            if let text = shareStatusText { shareStatusRow(text) }
+            LabeledContent {
+                HStack {
+                    Button(L("Copy Endpoint URL")) { copy(model.remoteControlClientURL) }
+                        .disabled(!model.remoteControl.mcpEnabled)
+                    Menu(L("Copy Client Setup")) {
+                        Button(L("Claude Code command")) { copy(MCPClientSetup.claudeCode.snippet(url: model.remoteControlClientURL)) }
+                        Button(L("Codex (config.toml)")) { copy(MCPClientSetup.codex.snippet(url: model.remoteControlClientURL)) }
+                        Button(L("OpenCode command")) { copy(MCPClientSetup.opencode.snippet(url: model.remoteControlClientURL)) }
+                        Button(L("Generic MCP JSON")) { copy(MCPClientSetup.json.snippet(url: model.remoteControlClientURL)) }
+                    }
+                    .fixedSize()
+                    .disabled(!model.remoteControl.mcpEnabled)
+                }
+            } label: {
+                SettingsLabel(
+                    L("Agents need a grant token."),
+                    help: L("Replace <TOKEN> with a grant token, or set TRELLIS_TOKEN for Codex. Tokens are shown only once, when the grant is created."))
+            }
+            if let showAutomation { Button(L("Create a grant in Automation…"), action: showAutomation).buttonStyle(.link) }
+        } header: {
+            Text(L("MCP status"))
+        }
     }
 
     // MARK: - Tailscale
@@ -180,7 +201,7 @@ struct RemoteControlSettingsView: View {
                 }
             }
         } header: {
-            Text(L("Tailscale"))
+            Text(L("MCP over Tailscale"))
         }
     }
 
